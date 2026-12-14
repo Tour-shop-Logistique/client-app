@@ -27,6 +27,7 @@ const TYPE_KIND = {
   annonce: 'announcement',
   demande_acceptee: 'parcel_accepted',
   demande_refusee: 'parcel_refused',
+  expedition_annulee: 'parcel_refused',
   expedition_controlled: 'parcel_price',
   frais_annexes_updated: 'parcel_fees',
   colis_receptionne_depart: 'parcel_received',

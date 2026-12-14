@@ -132,10 +132,19 @@ const clientShow = async (id) => {
   return data;
 };
 
-// PUT /api/expedition/client/cancel/{id} — annule une demande encore
-// `en_attente` ou `accepted`. `motif_annulation` requis (max 500).
-const clientCancel = async (id, motif) => {
-  const { data } = await api.put(`/expedition/client/cancel/${id}`, { motif_annulation: motif });
+// POST /api/expedition/client/{id}/demande-annulation { motif } — annulation
+// immédiate (`en_attente`, `accepted`) ou demande à valider par l'agence / le
+// backoffice (`demande_annulation_statut: en_attente`). 409 si déjà demandée.
+// api-modification-annulation-expedition-client.md §2.
+const requestCancellation = async (id, motif) => {
+  const { data } = await api.post(`/expedition/client/${id}/demande-annulation`, { motif });
+  return data;
+};
+
+// PUT /api/expedition/client/{id}/modifier-contact — blocs `expediteur` /
+// `destinataire` avec les seuls champs modifiés, jusqu'au départ du pays.
+const updateContact = async (id, blocks) => {
+  const { data } = await api.put(`/expedition/client/${id}/modifier-contact`, blocks);
   return data;
 };
 
@@ -225,7 +234,8 @@ const expeditionService = {
   clientList,
   trackPublic,
   clientShow,
-  clientCancel,
+  requestCancellation,
+  updateContact,
   clientStatistics,
   clientMissions,
   requestPickup,

@@ -14,6 +14,8 @@ import {
   Route,
   Copy,
   LogIn,
+  Clock,
+  Pencil,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { openAuthSheet } from '../../store/slices/uiSlice';
@@ -25,13 +27,14 @@ import TrackingTimeline from '../../components/expedition/TrackingTimeline';
 import ExpeditionStatusBadge from '../../components/expedition/ExpeditionStatusBadge';
 import DeliverySection from '../../components/expedition/DeliverySection';
 import PaymentSection from '../../components/expedition/PaymentSection';
+import EditContactForm from '../../components/expedition/EditContactForm';
 import RatingSection from '../../components/expedition/RatingSection';
 import InvoiceDownloadButton from '../../components/invoice/InvoiceDownloadButton';
 import expeditionService from '../../services/expeditionService';
 import { useRealtimeExpedition } from '../../hooks/useRealtimeUpdates';
 import { cancelExpedition, resetCancelState } from '../../store/slices/expeditionSlice';
 import { formatDate, formatDateTime, formatExpeditionPrice } from '../../utils/format';
-import { EN_COURS_STATUSES, getStatutMeta, getTypeLabel, isCancelable } from '../../utils/expeditionStatus';
+import { EN_COURS_STATUSES, getStatutMeta, getTypeLabel, isBeforeDeparture, isImmediateCancel } from '../../utils/expeditionStatus';
 import { BoxArt, LiveDot } from '../../components/illustrations';
 import { ROUTES } from '../../routes';
 
@@ -147,6 +150,7 @@ export default function ExpeditionDetailPage() {
   const [notFound, setNotFound] = useState(false);
   const [sheetOpen, setSheetOpen] = useState(false);
   const [motif, setMotif] = useState('');
+  const [editing, setEditing] = useState(null); // 'expediteur' | 'destinataire'
 
   // Temps reel (canal client.{id}) : statut, paiement, etapes du livreur.
   // Rechargement silencieux du detail, et des missions via `liveTick`.
@@ -202,9 +206,18 @@ export default function ExpeditionDetailPage() {
       return;
     }
     const result = await dispatch(cancelExpedition({ id, motif: motif.trim() }));
-    if (!cancelExpedition.fulfilled.match(result)) return;
+    if (!cancelExpedition.fulfilled.match(result)) {
+      // 404 / 409 : le statut a changé entre-temps, la fiche est rechargée.
+      refreshExpedition();
+      return;
+    }
     setExp((prev) => ({ ...prev, ...result.payload }));
-    toast.success('Expédition annulée.');
+    refreshExpedition();
+    toast.success(
+      result.payload?.statut_expedition === 'cancelled'
+        ? 'Votre expédition a été annulée.'
+        : "Demande d'annulation envoyée. Elle doit être validée."
+    );
     closeSheet();
   };
 
@@ -259,7 +272,20 @@ export default function ExpeditionDetailPage() {
 
   const rawStatut = exp.statut_expedition ?? exp.statut ?? exp.statut_colis;
   const statut = getStatutMeta(rawStatut);
-  const cancelable = isCancelable(rawStatut);
+  const beforeDeparture = isBeforeDeparture(rawStatut);
+  const cancelPending = exp.demande_annulation_statut === 'en_attente' && rawStatut !== 'cancelled';
+  const cancelRejected = exp.demande_annulation_statut === 'rejetee' && rawStatut !== 'cancelled';
+  const cancelable = beforeDeparture && !cancelPending;
+  const immediate = isImmediateCancel(rawStatut);
+  const editButton = (who) => beforeDeparture && (
+    <button
+      type="button"
+      className="inline-flex min-h-9 items-center gap-1.5 rounded-full bg-primary-50 px-3 text-xs font-semibold text-primary-700"
+      onClick={() => setEditing(who)}
+    >
+      <Pencil size={13} aria-hidden="true" /> Modifier
+    </button>
+  );
   const alreadyClosed = ['cancelled', 'refused', 'termined'].includes(rawStatut);
   const expediteur = contact(exp, 'expediteur');
   const destinataire = contact(exp, 'destinataire');
@@ -309,6 +335,31 @@ export default function ExpeditionDetailPage() {
             </div>
           </div>
         </div>
+
+        {cancelPending && (
+          <div className="card border border-amber-200 bg-amber-50 p-4" role="status">
+            <div className="flex items-center gap-2 text-sm font-semibold text-amber-800">
+              <Clock size={15} /> Annulation en cours de traitement
+            </div>
+            {val(exp.demande_annulation_motif) && (
+              <p className="mt-1 text-sm text-amber-800">Motif : {exp.demande_annulation_motif}</p>
+            )}
+            {val(exp.demande_annulation_le) && (
+              <p className="mt-0.5 text-xs text-amber-700">Demandée le {formatDateTime(exp.demande_annulation_le)}</p>
+            )}
+          </div>
+        )}
+
+        {cancelRejected && (
+          <div className="card border border-red-100 bg-red-50/50 p-4">
+            <div className="flex items-center gap-2 text-sm font-semibold text-red-700">
+              <Ban size={15} /> Votre demande d'annulation a été refusée
+            </div>
+            {val(exp.motif_annulation) && (
+              <p className="mt-1 text-sm text-red-600">Motif du refus : {exp.motif_annulation}</p>
+            )}
+          </div>
+        )}
 
         {rawStatut === 'cancelled' && (
           <div className="card border border-red-100 bg-red-50/50 p-4">
@@ -391,11 +442,11 @@ export default function ExpeditionDetailPage() {
           )}
         </Section>
 
-        <Section icon={<User size={17} />} title="Expéditeur" tint="bg-violet-100 text-violet-700">
+        <Section icon={<User size={17} />} title="Expéditeur" tint="bg-violet-100 text-violet-700" right={editButton('expediteur')}>
           <ContactBlock person={expediteur} />
         </Section>
 
-        <Section icon={<MapPin size={17} />} title="Destinataire" tint="bg-orange-100 text-amber-700">
+        <Section icon={<MapPin size={17} />} title="Destinataire" tint="bg-orange-100 text-amber-700" right={editButton('destinataire')}>
           <ContactBlock person={destinataire} />
         </Section>
 
@@ -440,22 +491,44 @@ export default function ExpeditionDetailPage() {
             className="btn-secondary w-full border-red-200 text-red-600"
             onClick={openSheet}
           >
-            <Ban size={16} /> Annuler cette demande
+            <Ban size={16} /> {immediate ? 'Annuler cette demande' : "Demander l'annulation"}
           </button>
         )}
 
-        {!cancelable && !alreadyClosed && (
+        {!beforeDeparture && !alreadyClosed && (
           <p className="rounded-xl bg-surface-100 px-3 py-2.5 text-center text-xs text-surface-500">
             Cette demande est en cours de traitement et ne peut plus être annulée.
           </p>
         )}
       </div>
 
-      <BottomSheet open={sheetOpen} onClose={closeSheet} title="Annuler l'expédition">
+      <BottomSheet
+        open={Boolean(editing)}
+        onClose={() => setEditing(null)}
+        title={editing === 'destinataire' ? 'Modifier le destinataire' : "Modifier l'expéditeur"}
+      >
+        {editing && (
+          <EditContactForm
+            key={editing}
+            expeditionId={exp.id}
+            who={editing}
+            person={editing === 'destinataire' ? destinataire : expediteur}
+            onSaved={(updated) => {
+              if (updated) setExp((prev) => ({ ...prev, ...updated }));
+              refreshExpedition();
+              setEditing(null);
+            }}
+            onStale={refreshExpedition}
+          />
+        )}
+      </BottomSheet>
+
+      <BottomSheet open={sheetOpen} onClose={closeSheet} title={immediate ? "Annuler l'expédition" : "Demander l'annulation"}>
         <div className="space-y-3">
           <p className="text-sm text-surface-500">
-            Cette action annule définitivement la demande {exp.reference}. Elle n'est possible que
-            tant que l'agence ne l'a pas traitée.
+            {immediate
+              ? `Cette action annule définitivement la demande ${exp.reference || ''}.`
+              : `Votre colis est déjà pris en charge : la demande d'annulation de ${exp.reference || ''} doit être validée avant d'être appliquée.`}
           </p>
           <label className="block text-sm font-medium text-surface-700">
             Motif de l'annulation
@@ -476,7 +549,7 @@ export default function ExpeditionDetailPage() {
             disabled={cancelStatus === 'loading'}
             onClick={handleCancel}
           >
-            {cancelStatus === 'loading' ? 'Annulation…' : "Confirmer l'annulation"}
+            {cancelStatus === 'loading' ? 'Envoi…' : immediate ? "Confirmer l'annulation" : 'Envoyer la demande'}
           </button>
           <button type="button" className="btn-ghost w-full" onClick={closeSheet}>
             Retour

@@ -702,6 +702,11 @@ export default function ExtrapaysFormPage() {
     ? colisList.length > 0 && colisList.every(ldColisOk)
     : articles.length > 0 && articles.every((a) => Number(a.poids) > 0);
 
+  // LD : photo obligatoire par colis pour enregistrer, mais pas pour le devis.
+  // En agence, l'API n'accepte pas de photo (pas de colis unitaire).
+  const missingPhotoIndex = isLD ? colisList.findIndex((c) => !c.photo) : -1;
+  const photosOk = missingPhotoIndex === -1;
+
   // Devis dès que trajet et contenu sont saisis (en LD, le backend exige au moins un produit par colis).
   const canComputeDevis = trajetOk && contenuOk;
 
@@ -908,6 +913,13 @@ export default function ExtrapaysFormPage() {
   // Étape 5 (« Remise ») -> récapitulatif. Si un contact a été invalidé entre-temps,
   // retour à son étape avec les erreurs.
   const handleVerify = () => {
+    // Un brouillon restauré peut arriver ici sans photo.
+    if (!photosOk) {
+      goToStep(2);
+      setOpenColis(missingPhotoIndex);
+      toast.error('Ajoutez une photo pour chaque colis.');
+      return;
+    }
     if (!expediteurOk) {
       goToStep(3);
       setShowExpediteurErrors(true);
@@ -958,8 +970,8 @@ export default function ExtrapaysFormPage() {
             hauteur: Number(c.hauteur) || 0,
             prix_emballage: 0,
             articles: c.articles.map((a) => ({ produit_id: a.produit_id })),
-            // Photo facultative (mode LD uniquement) : envoi multipart.
-            photo: c.photo || undefined,
+            // Photo obligatoire (mode LD uniquement) : envoi multipart.
+            photo: c.photo,
           })),
         };
       } else {
@@ -1255,12 +1267,13 @@ export default function ExtrapaysFormPage() {
 
               {colisList.map((c, i) => {
                 const open = openColis === i;
-                const valid = ldColisOk(c);
+                const valid = ldColisOk(c) && Boolean(c.photo);
                 const prix = devis?.details_colis?.[i]?.total;
                 const summary = [
                   Number(c.poids) > 0 ? fmtKg(c.poids) : 'Poids à indiquer',
                   dimsOf(c),
                   c.articles.length ? `${c.articles.length} produit${c.articles.length > 1 ? 's' : ''}` : 'Contenu à indiquer',
+                  c.photo ? null : 'Photo à ajouter',
                 ].filter(Boolean).join(' · ');
 
                 return (
@@ -1351,7 +1364,8 @@ export default function ExtrapaysFormPage() {
                         <ProofPicker
                           file={c.photo || null}
                           onChange={(f) => updateColisField(i, 'photo', f)}
-                          label="Photo du colis (optionnel)"
+                          label="Photo du colis"
+                          optional={false}
                           icon={Camera}
                           camera
                           removeLabel="Retirer la photo du colis"
@@ -1382,7 +1396,7 @@ export default function ExtrapaysFormPage() {
 
             <ActionDock>
               <DockTotal label={`Estimation · ${colisList.length} colis`} amount={totalLabel} status={devisStatus} />
-              <button type="button" className="btn-primary h-12 flex-1" disabled={!canContinueContenu} onClick={() => goToStep(3)}>
+              <button type="button" className="btn-primary h-12 flex-1" disabled={!canContinueContenu || !photosOk} onClick={() => goToStep(3)}>
                 Continuer
               </button>
             </ActionDock>

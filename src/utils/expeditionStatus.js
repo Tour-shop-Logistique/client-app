@@ -112,10 +112,19 @@ export const villeDepart = (exp) =>
 export const villeDestination = (exp) =>
   exp.destinataire?.ville || exp.destinataire_ville || exp.ville_destination || exp.code_pays_destination || '—';
 
-// Une demande n'est annulable (donc "modifiable" via annuler + recréer) que
-// tant que l'agence ne l'a pas traitée physiquement.
-export const CANCELABLE_STATUSES = ['en_attente', 'accepted'];
-export const isCancelable = (statut) => CANCELABLE_STATUSES.includes(statut);
+// Contacts modifiables et annulation possible tant que le colis n'est pas parti
+// du pays (api-modification-annulation-expedition-client.md §5). L'annulation
+// n'est immédiate qu'avant la prise en charge ; ensuite elle doit être validée.
+export const BEFORE_DEPARTURE_STATUSES = [
+  'en_attente',
+  'accepted',
+  'en_cours_enlevement',
+  'en_cours_depot',
+  'recu_agence_depart',
+  'en_transit_entrepot',
+];
+export const isBeforeDeparture = (statut) => BEFORE_DEPARTURE_STATUSES.includes(statut);
+export const isImmediateCancel = (statut) => statut === 'en_attente' || statut === 'accepted';
 
 export const TYPE_LABELS = {
   interville: 'Interville',

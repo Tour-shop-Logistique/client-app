@@ -58,7 +58,7 @@ const LAST_STEP = STEP_LABELS.length;
 const EMPTY_COLIS = { poids: '', longueur: '', largeur: '', hauteur: '', format_colis_id: '', prix_estimation: '', photo: null };
 
 // Builds the `colis[]` array shared by simulate-interville and store — only the
-// fields the API expects, empty/zero optionals dropped. The optional photo is
+// fields the API expects, empty/zero optionals dropped. The photo (required to register) is
 // only sent to `store` (`withPhoto`), never to the JSON simulation.
 // `prix_estimation` (valeur estimée du colis, FCFA) part à la simulation ET à
 // l'enregistrement, toujours présent (0 si non renseigné) comme dans l'app agence.
@@ -228,6 +228,9 @@ export default function IntervilleFormPage() {
   const trajetOk = Boolean(agence?.id) && !agenceSansCommune && Boolean(destinataireCommuneId);
   const colisOk = colisList.length > 0 && colisList.every(colisIsValid);
   const canSimulate = trajetOk && colisOk;
+  // Photo obligatoire pour enregistrer, mais pas pour calculer le tarif.
+  const missingPhotoIndex = colisList.findIndex((c) => !c.photo);
+  const photosOk = missingPhotoIndex === -1;
 
   // Tarif en continu dès l'étape Colis (debounce, relancé si la saisie change,
   // pas à chaque changement d'étape).
@@ -381,6 +384,13 @@ export default function IntervilleFormPage() {
   // Étape 4 (« Remise ») -> récapitulatif. Si un contact a été invalidé entre-temps,
   // retour à l'étape 3 avec les erreurs.
   const handleVerify = () => {
+    // Un brouillon restauré peut arriver ici sans photo.
+    if (!photosOk) {
+      goToStep(2);
+      setOpenColis(missingPhotoIndex);
+      toast.error('Ajoutez une photo pour chaque colis.');
+      return;
+    }
     if (!contactsOk) {
       goToStep(3);
       setShowContactErrors(true);
@@ -605,11 +615,11 @@ export default function IntervilleFormPage() {
               {colisList.map((c, i) => {
                 const open = openColis === i;
                 const format = formatOf(c);
-                const valid = colisIsValid(c);
+                const valid = colisIsValid(c) && Boolean(c.photo);
                 const summary = [
                   Number(c.poids) > 0 ? fmtKg(c.poids) : 'Poids à indiquer',
                   dimsOf(c),
-                  c.photo ? 'photo' : null,
+                  c.photo ? 'photo' : 'Photo à ajouter',
                 ].filter(Boolean).join(' · ');
 
                 return (
@@ -667,7 +677,8 @@ export default function IntervilleFormPage() {
                         <ProofPicker
                           file={c.photo}
                           onChange={(f) => setColisField(i, 'photo', f)}
-                          label="Photo du colis (optionnel)"
+                          label="Photo du colis"
+                          optional={false}
                           icon={Camera}
                           camera
                           removeLabel="Retirer la photo du colis"
@@ -709,7 +720,7 @@ export default function IntervilleFormPage() {
               <button
                 type="button"
                 className="btn-primary h-12 flex-1"
-                disabled={!colisOk || !sim || simStatus === 'loading'}
+                disabled={!colisOk || !photosOk || !sim || simStatus === 'loading'}
                 onClick={() => goToStep(3)}
               >
                 Continuer

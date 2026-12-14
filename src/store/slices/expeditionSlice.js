@@ -3,7 +3,7 @@ import expeditionService from '../../services/expeditionService';
 
 // Page "Mes colis" — s'appuie sur l'API client documentée :
 //   GET  /api/expedition/client/list        -> liste
-//   PUT  /api/expedition/client/cancel/{id} -> annulation
+//   POST /api/expedition/client/{id}/demande-annulation -> annulation
 //   GET  /api/expedition/client/statistics  -> compteurs
 
 export const fetchExpeditions = createAsyncThunk(
@@ -34,13 +34,13 @@ export const cancelExpedition = createAsyncThunk(
   'expeditions/cancel',
   async ({ id, motif }, { rejectWithValue }) => {
     try {
-      const res = await expeditionService.clientCancel(id, motif);
-      return res.data; // expédition mise à jour (statut cancelled, ...)
+      const res = await expeditionService.requestCancellation(id, motif);
+      return res.data; // expédition mise à jour (cancelled ou demande en attente)
     } catch (err) {
       return rejectWithValue({
         message:
           err.response?.data?.message ||
-          err.response?.data?.errors?.motif_annulation?.[0] ||
+          err.response?.data?.errors?.motif?.[0] ||
           "Impossible d'annuler cette expédition.",
         fieldErrors: err.response?.data?.errors || null,
       });
