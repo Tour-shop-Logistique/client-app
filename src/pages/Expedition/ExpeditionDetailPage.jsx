@@ -336,6 +336,10 @@ export default function ExpeditionDetailPage() {
           </div>
         </div>
 
+        {!closedWithoutDelivery && (
+          <InvoiceDownloadButton expedition={exp} className="btn-secondary w-full" />
+        )}
+
         {cancelPending && (
           <div className="card border border-amber-200 bg-amber-50 p-4" role="status">
             <div className="flex items-center gap-2 text-sm font-semibold text-amber-800">
@@ -480,9 +484,6 @@ export default function ExpeditionDetailPage() {
             <Row label="Mode de paiement" value={exp.is_paiement_credit ? 'À crédit (paiement différé)' : null} />
             <Row label="Créée le" value={formatDateTime(exp.created_at)} />
           </div>
-          {!closedWithoutDelivery && (
-            <InvoiceDownloadButton expedition={exp} className="btn-secondary mt-3 w-full" />
-          )}
         </Section>
 
         {cancelable && (
