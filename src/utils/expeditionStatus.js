@@ -55,6 +55,20 @@ const MILESTONES = [
   { key: 'remis', label: 'Remis au destinataire', date: 'date_reception_client' },
 ];
 
+const MILESTONE_ORDER = MILESTONES.map((m) => m.key);
+
+// Dernier jalon forcément franchi pour chaque statut (jalon de la frise).
+const STATUT_REACHED = {
+  en_cours_depot: 'enleve',
+  recu_agence_depart: 'depot',
+  en_transit_entrepot: 'depot',
+  depart_expedition_succes: 'depart',
+  arrivee_expedition_succes: 'arrivee',
+  recu_agence_destination: 'agence',
+  en_cours_livraison: 'agence',
+  termined: 'remis',
+};
+
 const isInternational = (exp) => {
   const dep = exp?.code_pays_depart || exp?.pays_depart;
   const dest = exp?.code_pays_destination || exp?.pays_destination;
@@ -74,7 +88,14 @@ export const getMilestones = (exp) => {
     return true;
   }).map((m) => ({ key: m.key, label: m.label, date: exp?.[m.date] || null }));
 
-  const lastDone = steps.reduce((acc, s, i) => (s.date ? i : acc), -1);
+  // Le statut fait foi : certaines réponses (ex. GET /destinataire/mes-expeditions)
+  // ou certains changements de statut côté agence n'ont pas les dates de jalons,
+  // la frise ne doit alors pas rester en retard sur le badge de statut.
+  const reached = STATUT_REACHED[exp?.statut_expedition];
+  const reachedRank = reached ? MILESTONE_ORDER.indexOf(reached) : -1;
+  const lastByStatus = steps.reduce((acc, s, i) => (MILESTONE_ORDER.indexOf(s.key) <= reachedRank ? i : acc), -1);
+  const lastByDate = steps.reduce((acc, s, i) => (s.date ? i : acc), -1);
+  const lastDone = Math.max(lastByDate, lastByStatus);
   const list = steps.map((s, i) => ({ ...s, done: i <= lastDone }));
 
   // Enlèvement planifié mais pas encore fait : on affiche la date prévue.
