@@ -1,8 +1,8 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useDispatch, useSelector } from 'react-redux';
 import { Link, useNavigate } from 'react-router-dom';
 import {
-  ArrowRight, ChevronRight, Inbox, Loader2, PackageOpen, RefreshCw, Search,
+  ArrowRight, ChevronRight, Filter, Inbox, Loader2, PackageOpen, RefreshCw, Search, X,
 } from 'lucide-react';
 import TopBar from '../../components/common/TopBar';
 import LoadingSpinner from '../../components/common/LoadingSpinner';
@@ -12,7 +12,7 @@ import destinataireService from '../../services/destinataireService';
 import { openAuthSheet } from '../../store/slices/uiSlice';
 import { apiErrorMessage } from '../../utils/marketplace';
 import { formatDate } from '../../utils/format';
-import { villeDepart, villeDestination } from '../../utils/expeditionStatus';
+import { contactField, matchesExpeditionSearch, villeDepart, villeDestination } from '../../utils/expeditionStatus';
 import { rememberReceived, canRequestHomeDelivery } from '../../utils/received';
 import { receivedDetailPath } from '../../routes';
 
@@ -41,6 +41,9 @@ function ReceivedCard({ exp }) {
           <ArrowRight size={13} className="shrink-0 text-primary-400" />
           <span className="truncate">{to}</span>
         </div>
+        {contactField(exp, 'expediteur', 'nom_prenom') && (
+          <p className="mt-0.5 truncate text-xs text-surface-500">De {contactField(exp, 'expediteur', 'nom_prenom')}</p>
+        )}
         <div className="mt-2 flex flex-wrap items-center gap-1.5 text-[11px] font-medium text-surface-600">
           {exp.created_at && <span className="rounded-full bg-surface-100 px-2 py-0.5">{formatDate(exp.created_at)}</span>}
           {exp.is_livraison_domicile && <span className="rounded-full bg-primary-50 px-2 py-0.5 text-primary-700">Livraison à domicile</span>}
@@ -111,6 +114,8 @@ export default function ReceivedListPage() {
   const [lastPage, setLastPage] = useState(1);
   const [status, setStatus] = useState('idle'); // idle | loading | error
   const [error, setError] = useState(null);
+  const [query, setQuery] = useState('');
+  const filtered = useMemo(() => items.filter((e) => matchesExpeditionSearch(e, query)), [items, query]);
 
   const load = useCallback(async (p = 1) => {
     setStatus('loading');
@@ -182,9 +187,38 @@ export default function ReceivedListPage() {
             )}
 
             {items.length > 0 && (
-              <div className="space-y-2.5">
-                {items.map((exp) => <ReceivedCard key={exp.id} exp={exp} />)}
+              <div className="relative" role="search">
+                <Filter size={17} className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-surface-400" aria-hidden="true" />
+                <input
+                  type="search"
+                  className="input-field pl-11 pr-11"
+                  aria-label="Filtrer mes colis reçus"
+                  placeholder="Expéditeur, destinataire, numéro, ville…"
+                  value={query}
+                  onChange={(e) => setQuery(e.target.value)}
+                />
+                {query && (
+                  <button
+                    type="button"
+                    className="absolute right-2 top-1/2 flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded-full text-surface-500"
+                    aria-label="Effacer le filtre"
+                    onClick={() => setQuery('')}
+                  >
+                    <X size={16} />
+                  </button>
+                )}
               </div>
+            )}
+            {filtered.length > 0 && (
+              <div className="space-y-2.5">
+                {filtered.map((exp) => <ReceivedCard key={exp.id} exp={exp} />)}
+              </div>
+            )}
+            {items.length > 0 && filtered.length === 0 && (
+              <p className="rounded-xl bg-surface-100 px-3 py-2.5 text-center text-sm text-surface-500" role="status">
+                Aucun colis reçu ne correspond à « {query} ».
+                {page < lastPage && ' Chargez plus de colis pour élargir la recherche.'}
+              </p>
             )}
             {page < lastPage && (
               <button type="button" className="btn-secondary w-full" onClick={() => load(page + 1)} disabled={status === 'loading'}>

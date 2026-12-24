@@ -12,6 +12,7 @@ import { openAuthSheet } from '../../store/slices/uiSlice';
 import { formatDate, formatExpeditionPrice } from '../../utils/format';
 import {
   EN_COURS_STATUSES, getProgress, getTypeLabel, STATUS_FILTERS, villeDepart, villeDestination,
+  matchesExpeditionSearch, normalizeSearch,
 } from '../../utils/expeditionStatus';
 import { ROUTES, expeditionDetailPath } from '../../routes';
 
@@ -86,8 +87,7 @@ function ExpeditionCard({ exp }) {
   );
 }
 
-// Recherche texte insensible à la casse et aux accents.
-const norm = (v) => String(v ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+const norm = normalizeSearch;
 
 export default function HistoryPage() {
   const dispatch = useDispatch();
@@ -114,10 +114,7 @@ export default function HistoryPage() {
 
   const filtered = useMemo(() => {
     const f = STATUS_FILTERS.find((x) => x.key === filter) || STATUS_FILTERS[0];
-    const q = norm(query);
-    return items.filter((e) => f.match(e.statut_expedition) && (!q || [
-      e.reference, e.destinataire_nom_prenom, villeDepart(e), villeDestination(e),
-    ].some((field) => norm(field).includes(q))));
+    return items.filter((e) => f.match(e.statut_expedition) && matchesExpeditionSearch(e, query));
   }, [items, filter, query]);
 
   // Même recherche que sur l'accueil : GET /expedition/client/list (fetchExpeditions),
@@ -231,7 +228,7 @@ export default function HistoryPage() {
                 enterKeyHint="search"
                 autoComplete="off"
                 aria-label="Rechercher un colis"
-                placeholder="Rechercher par numéro, nom ou ville"
+                placeholder="Numéro, expéditeur, destinataire, ville…"
                 className="input-field h-12 pl-11 pr-11"
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}

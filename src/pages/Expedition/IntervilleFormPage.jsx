@@ -413,7 +413,9 @@ export default function IntervilleFormPage() {
       toast.error("Choisissez l'agence de départ et la ville d'arrivée.");
       return;
     }
-    if (n > 2 && (!colisOk || !photosOk || !sim)) {
+    // Pas de condition sur le tarif : il n'est calculé qu'à partir de l'étape 2, et
+    // « Vérifier ma demande » reste bloqué tant qu'il manque.
+    if (n > 2 && (!colisOk || !photosOk)) {
       goToStep(2);
       if (!photosOk) setOpenColis(missingPhotoIndex);
       toast.error(!photosOk ? 'Ajoutez une photo pour chaque colis.' : 'Complétez les informations des colis.');

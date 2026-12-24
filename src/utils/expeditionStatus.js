@@ -167,3 +167,31 @@ export const STATUS_FILTERS = [
   { key: 'termined', label: 'Terminées', match: (s) => s === 'termined' },
   { key: 'cancelled', label: 'Annulées', match: (s) => s === 'cancelled' || s === 'refused' },
 ];
+
+// Champ d'un contact : objet imbriqué `expediteur: { ... }` ou champ plat
+// `expediteur_nom_prenom` selon la route.
+export const contactField = (exp, who, key) => exp?.[who]?.[key] || exp?.[`${who}_${key}`] || '';
+
+// Recherche texte insensible à la casse et aux accents.
+export const normalizeSearch = (v) => String(v ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+
+// Recherche d'une expédition : référence, code de suivi, noms et téléphones de
+// l'expéditeur et du destinataire, villes, pays et agences.
+export const matchesExpeditionSearch = (exp, query) => {
+  const q = normalizeSearch(query);
+  if (!q) return true;
+  const qDigits = q.replace(/\D/g, '');
+  const fields = [
+    exp.reference, exp.code_suivi_expedition,
+    contactField(exp, 'expediteur', 'nom_prenom'), contactField(exp, 'expediteur', 'societe'),
+    contactField(exp, 'destinataire', 'nom_prenom'), contactField(exp, 'destinataire', 'societe'),
+    villeDepart(exp), villeDestination(exp), exp.pays_depart, exp.pays_destination,
+    exp.agence?.nom_agence, exp.agence_arrivee?.nom_agence, exp.agence_arrivee?.ville,
+  ];
+  if (fields.some((f) => normalizeSearch(f).includes(q))) return true;
+  // Téléphones : comparés sur les chiffres seuls (« 07 08 09 » trouve « +225070809… »).
+  if (qDigits.length >= 4) {
+    return ['expediteur', 'destinataire'].some((who) => String(contactField(exp, who, 'telephone')).replace(/\D/g, '').includes(qDigits));
+  }
+  return false;
+};

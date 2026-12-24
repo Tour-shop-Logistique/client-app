@@ -3,8 +3,9 @@ import { useDispatch, useSelector } from 'react-redux';
 import { openAuthSheet } from '../../store/slices/uiSlice';
 import { Link, useParams } from 'react-router-dom';
 import {
-  AlertTriangle, Building2, Home, Info, LogIn, Package, Route as RouteIcon, Truck,
+  AlertTriangle, Boxes, Building2, Copy, Home, Info, LogIn, MessageCircle, Package, Route as RouteIcon, Truck, User,
 } from 'lucide-react';
+import { toast } from 'sonner';
 import TopBar from '../../components/common/TopBar';
 import LoadingSpinner from '../../components/common/LoadingSpinner';
 import EmptyState from '../../components/common/EmptyState';
@@ -13,8 +14,8 @@ import TrackingTimeline from '../../components/expedition/TrackingTimeline';
 import MissionRequest from '../../components/expedition/MissionRequest';
 import PaymentSection from '../../components/expedition/PaymentSection';
 import destinataireService from '../../services/destinataireService';
-import { getStatutMeta, CLOSED_STATUSES } from '../../utils/expeditionStatus';
-import { formatPrice } from '../../utils/format';
+import { getStatutMeta, getTypeLabel, contactField, CLOSED_STATUSES } from '../../utils/expeditionStatus';
+import { formatDate, formatPrice } from '../../utils/format';
 import { arrivalAgence } from '../../utils/expedition';
 import {
   getReceived, rememberReceived, recipientMission, saveRecipientMission, canRequestHomeDelivery,
@@ -29,6 +30,45 @@ import { ROUTES } from '../../routes';
 // recherche (cache mémoire), sinon on parcourt `mes-expeditions`.
 
 const MAX_PAGES = 5;
+
+const filled = (v) => v !== null && v !== undefined && String(v).trim() !== '';
+const digits = (v) => (filled(v) ? String(v).replace(/\D/g, '') : '');
+
+function InfoRow({ label, children }) {
+  return (
+    <div className="flex justify-between gap-4 py-2.5">
+      <dt className="shrink-0 text-surface-500">{label}</dt>
+      <dd className="min-w-0 text-right font-medium text-surface-800">{children}</dd>
+    </div>
+  );
+}
+
+function SectionTitle({ icon, tint, children, right }) {
+  return (
+    <div className="mb-3 flex items-center justify-between gap-2">
+      <div className="flex items-center gap-2.5">
+        <span className={`icon-tile h-9 w-9 rounded-xl ${tint}`}>{icon}</span>
+        <h2 className="font-heading text-[15px] font-semibold text-surface-900">{children}</h2>
+      </div>
+      {right}
+    </div>
+  );
+}
+
+// Bouton WhatsApp vers une agence (même message que sur le détail expéditeur).
+function WhatsAppAgence({ phone, reference }) {
+  if (!phone) return null;
+  return (
+    <a
+      href={`https://wa.me/${phone}?text=${encodeURIComponent(`Bonjour, je vous contacte au sujet du colis ${reference || ''}.`)}`}
+      target="_blank"
+      rel="noreferrer"
+      className="btn-secondary mt-3 w-full"
+    >
+      <MessageCircle size={16} /> Contacter l'agence sur WhatsApp
+    </a>
+  );
+}
 
 async function findReceived(id) {
   const cached = getReceived(id);
@@ -124,6 +164,24 @@ export default function ReceivedDetailPage() {
   // Réponse de `rechercher` volontairement réduite : pas de dates de jalons.
   const hasMilestones = Boolean(exp.created_at || exp.date_reception_agence || exp.date_livraison_agence);
   const missionPrice = mission?.montant_fixe ?? mission?.montant_final ?? mission?.montant;
+  // Champs complémentaires : présents dans mes-expeditions (expédition complète),
+  // absents de la réponse réduite de `rechercher`. Chaque bloc ne s'affiche que
+  // si l'information existe.
+  const sender = {
+    nom: contactField(exp, 'expediteur', 'nom_prenom'),
+    societe: contactField(exp, 'expediteur', 'societe'),
+    ville: contactField(exp, 'expediteur', 'ville') || exp.ville_depart || '',
+  };
+  const colis = Array.isArray(exp.colis) ? exp.colis : [];
+  const poidsTotal = colis.reduce((sum, c) => sum + (Number(c.poids) || 0), 0);
+  const departAgence = exp.agence && exp.agence.id !== agence?.id ? exp.agence : null;
+  const arrivalPhone = digits(agence?.telephone);
+  const departPhone = digits(departAgence?.telephone);
+  const copyTracking = () => {
+    navigator.clipboard?.writeText(String(exp.code_suivi_expedition))
+      .then(() => toast.success('Code de suivi copié'))
+      .catch(() => toast.error('Copie impossible'));
+  };
 
   const onRequested = (res) => {
     const m = res?.mission ?? res?.data ?? null;
@@ -158,8 +216,40 @@ export default function ReceivedDetailPage() {
               <dt className="text-surface-500">Remise</dt>
               <dd className="text-right font-medium text-surface-800">{exp.is_livraison_domicile ? 'Livraison à domicile' : 'Retrait en agence'}</dd>
             </div>
+            {filled(exp.type_expedition) && <InfoRow label="Type d'envoi">{getTypeLabel(exp.type_expedition)}</InfoRow>}
+            {filled(exp.created_at) && <InfoRow label="Envoyé le">{formatDate(exp.created_at)}</InfoRow>}
+            {colis.length > 0 && (
+              <InfoRow label="Contenu">
+                {colis.length} colis{poidsTotal > 0 ? ` · ${Math.round(poidsTotal * 100) / 100} kg` : ''}
+              </InfoRow>
+            )}
+            {filled(exp.code_suivi_expedition) && (
+              <InfoRow label="Code de suivi">
+                <span className="inline-flex items-center gap-1.5">
+                  <span className="truncate font-mono">{exp.code_suivi_expedition}</span>
+                  <button
+                    type="button"
+                    className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-surface-50 text-surface-600 ring-1 ring-surface-200"
+                    aria-label="Copier le code de suivi"
+                    onClick={copyTracking}
+                  >
+                    <Copy size={14} aria-hidden="true" />
+                  </button>
+                </span>
+              </InfoRow>
+            )}
           </dl>
         </section>
+
+        {filled(sender.nom) && (
+          <section className="card p-4">
+            <SectionTitle icon={<User size={17} />} tint="bg-violet-100 text-violet-700">Expéditeur</SectionTitle>
+            <p className="text-sm font-semibold text-surface-900">{sender.nom}</p>
+            {(filled(sender.societe) || filled(sender.ville)) && (
+              <p className="text-sm text-surface-500">{[sender.societe, sender.ville, exp.pays_depart].filter(filled).join(' · ')}</p>
+            )}
+          </section>
+        )}
 
         {hasMilestones && (
           <section className="card p-4">
@@ -184,6 +274,58 @@ export default function ReceivedDetailPage() {
             {(agence.adresse || agence.ville) && (
               <p className="text-sm text-surface-500">{[agence.adresse, agence.ville].filter(Boolean).join(', ')}</p>
             )}
+            {filled(agence.telephone) && <p className="text-sm text-surface-500">{agence.telephone}</p>}
+            <WhatsAppAgence phone={arrivalPhone} reference={exp.reference} />
+          </section>
+        )}
+
+        {departAgence && filled(departAgence.nom_agence) && (
+          <section className="card p-4">
+            <SectionTitle icon={<Building2 size={17} />} tint="bg-surface-100 text-surface-600">Agence de départ</SectionTitle>
+            <p className="text-sm font-semibold text-surface-900">{departAgence.nom_agence}</p>
+            {(departAgence.adresse || departAgence.ville) && (
+              <p className="text-sm text-surface-500">{[departAgence.adresse, departAgence.ville, departAgence.pays].filter(Boolean).join(', ')}</p>
+            )}
+            {!arrivalPhone && <WhatsAppAgence phone={departPhone} reference={exp.reference} />}
+          </section>
+        )}
+
+        {colis.length > 0 && (
+          <section className="card p-4">
+            <SectionTitle
+              icon={<Boxes size={16} />}
+              tint="bg-primary-100 text-primary-600"
+              right={<span className="text-xs text-surface-500">{colis.length} colis</span>}
+            >
+              Colis
+            </SectionTitle>
+            <div className="space-y-2">
+              {colis.map((c, i) => {
+                const name = c.code_colis || `Colis ${i + 1}`;
+                const dims = [c.longueur, c.largeur, c.hauteur].map(Number);
+                const nbArticles = Array.isArray(c.articles) ? c.articles.length : 0;
+                return (
+                  <div key={c.id || c.code_colis || i} className="rounded-2xl bg-surface-50 p-3">
+                    <div className="flex items-center justify-between gap-3">
+                      <p className="min-w-0 truncate text-sm font-semibold text-surface-900">{name}</p>
+                      {Number(c.poids) > 0 && (
+                        <span className="shrink-0 rounded-full bg-white px-2.5 py-1 text-xs font-bold text-surface-700 shadow-card">{c.poids} kg</span>
+                      )}
+                    </div>
+                    {(dims.some((d) => d > 0) || nbArticles > 0) && (
+                      <p className="mt-0.5 text-xs text-surface-500">
+                        {[dims.some((d) => d > 0) && `${dims.map((d) => d || 0).join(' × ')} cm`, nbArticles > 0 && `${nbArticles} article(s)`].filter(Boolean).join(' · ')}
+                      </p>
+                    )}
+                    {c.photo_url && (
+                      <a href={c.photo_url} target="_blank" rel="noreferrer" className="mt-2 block overflow-hidden rounded-lg bg-white">
+                        <img src={c.photo_url} alt={`Photo du ${name}`} className="max-h-48 w-full object-cover" loading="lazy" />
+                      </a>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
           </section>
         )}
 
