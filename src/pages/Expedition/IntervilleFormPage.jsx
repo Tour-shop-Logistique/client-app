@@ -30,7 +30,7 @@ import CreditOption from '../../components/expedition/CreditOption';
 import FeeBreakdown from '../../components/expedition/FeeBreakdown';
 import { ProofPicker } from '../../components/marketplace/FilePickers';
 import {
-  EMPTY_CONTACT, contactIsComplete, contactPayload, focusFirstInvalid, expediteurFromProfile, fillEmptyFields, identityExpired, identityPayload,
+  EMPTY_CONTACT, contactIsComplete, contactPayload, focusFirstInvalid, expediteurFromProfile, fillEmptyFields, identityOk, identityPayload,
 } from '../../utils/contact';
 import IdentityFields from '../../components/expedition/IdentityFields';
 import { EMPTY_PICKUP, PICKUP_MODE_MESSAGE, pickupPayload } from '../../utils/pickup';
@@ -285,7 +285,7 @@ export default function IntervilleFormPage() {
     // À l'arrivée sur les coordonnées, un expéditeur déjà complet (prérempli
     // depuis le compte) reste replié ; on l'ouvre s'il manque quelque chose.
     if (n === 3) {
-      setExpediteurOpen(!(contactIsComplete(expediteur) && !identityExpired(expediteur)));
+      setExpediteurOpen(!(contactIsComplete(expediteur) && identityOk(expediteur)));
       setDestinataireOpen(!contactIsComplete(destinataire));
     }
     setStep(n);
@@ -364,7 +364,7 @@ export default function IntervilleFormPage() {
     setExpediteur((e) => (e.ville === agenceVille ? e : { ...e, ville: agenceVille }));
   }, [agenceVille]);
 
-  const expediteurOk = contactIsComplete(expediteur) && !identityExpired(expediteur);
+  const expediteurOk = contactIsComplete(expediteur) && identityOk(expediteur);
   const contactsOk = expediteurOk && contactIsComplete(destinataire);
 
   // « Continuer » reste cliquable : si un champ obligatoire manque, on affiche
@@ -399,6 +399,35 @@ export default function IntervilleFormPage() {
     }
     setSubmitError('');
     setRecapOpen(true);
+  };
+
+  // Barre d'étapes : on ne saute pas plus loin que la première étape incomplète
+  // (une saisie modifiée en arrière peut invalider une étape déjà visitée).
+  const goToStepChecked = (n) => {
+    if (n <= step) {
+      goToStep(n);
+      return;
+    }
+    if (n > 1 && !trajetOk) {
+      goToStep(1);
+      toast.error("Choisissez l'agence de départ et la ville d'arrivée.");
+      return;
+    }
+    if (n > 2 && (!colisOk || !photosOk || !sim)) {
+      goToStep(2);
+      if (!photosOk) setOpenColis(missingPhotoIndex);
+      toast.error(!photosOk ? 'Ajoutez une photo pour chaque colis.' : 'Complétez les informations des colis.');
+      return;
+    }
+    if (n > 3 && !contactsOk) {
+      goToStep(3);
+      setShowContactErrors(true);
+      if (!expediteurOk) setExpediteurOpen(true);
+      if (!contactIsComplete(destinataire)) setDestinataireOpen(true);
+      focusFirstInvalid();
+      return;
+    }
+    goToStep(n);
   };
   const poidsTotal = colisList.reduce((s, c) => s + (Number(c.poids) || 0), 0);
   const total = sim?.tarif?.montant_expedition;
@@ -501,7 +530,7 @@ export default function IntervilleFormPage() {
       />
       <div className="page-container pb-2 pt-1">
         {draft.restored && <DraftRestoredBanner onReset={resetForm} className="mb-3" />}
-        <StepBar step={step} labels={STEP_LABELS} maxStepReached={maxStepReached} onStepClick={goToStep} />
+        <StepBar step={step} labels={STEP_LABELS} maxStepReached={maxStepReached} onStepClick={goToStepChecked} />
 
         {/* ---------- Étape 1 : Trajet ---------- */}
         {step === 1 && (
@@ -738,7 +767,7 @@ export default function IntervilleFormPage() {
               {expediteurOpen ? (
                 <div className="space-y-2">
                   <ContactFields title="Expéditeur" data={expediteur} onChange={setExpediteur} communes={communes} villeFixed={agenceVille || undefined} showErrors={showContactErrors}>
-                    <IdentityFields data={expediteur} onChange={setExpediteur} />
+                    <IdentityFields data={expediteur} onChange={setExpediteur} showErrors={showContactErrors} />
                   </ContactFields>
                   {expediteurOk && (
                     <button type="button" className="btn-ghost w-full" onClick={() => setExpediteurOpen(false)}>
@@ -772,7 +801,7 @@ export default function IntervilleFormPage() {
 
               {!contactsOk && (
                 <p className="text-caption text-surface-500">
-                  Nom, téléphone et adresse sont requis pour l'expéditeur et le destinataire.
+                  Nom, téléphone et adresse sont requis pour l'expéditeur et le destinataire, ainsi que le numéro de pièce d'identité de l'expéditeur.
                 </p>
               )}
             </div>

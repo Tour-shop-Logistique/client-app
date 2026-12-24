@@ -47,7 +47,7 @@ import { ROUTES, expeditionDetailPath } from '../../routes';
 import InvoiceDownloadButton from '../../components/invoice/InvoiceDownloadButton';
 import IdentityFields from '../../components/expedition/IdentityFields';
 import {
-  EMPTY_CONTACT, contactIsComplete, contactPayload, focusFirstInvalid, expediteurFromProfile, fillEmptyFields, identityExpired, identityPayload,
+  EMPTY_CONTACT, contactIsComplete, contactPayload, focusFirstInvalid, expediteurFromProfile, fillEmptyFields, identityOk, identityPayload,
 } from '../../utils/contact';
 import ContactFields from '../../components/expedition/ContactFields';
 
@@ -487,6 +487,8 @@ export default function ExtrapaysFormPage() {
   const [destinationsStatus, setDestinationsStatus] = useState('idle');
   const [destRetry, setDestRetry] = useState(0);
 
+  // Groupage : une photo des colis remis à l'agence (obligatoire).
+  const [groupagePhoto, setGroupagePhoto] = useState(null);
   const [devis, setDevis] = useState(null);
   const [devisStatus, setDevisStatus] = useState('idle');
   const [devisError, setDevisError] = useState('');
@@ -497,10 +499,10 @@ export default function ExtrapaysFormPage() {
   const draftData = useMemo(
     () => ({
       v: DRAFT_VERSION, code_pays: country.code, step, maxStepReached, mode, paysDestination, villeDestination, communeDestinationId, articles,
-      colisList, agence, typesChoisis, offresChoisies, expediteur, destinataire, pickup, paiementCredit,
+      colisList, groupagePhoto, agence, typesChoisis, offresChoisies, expediteur, destinataire, pickup, paiementCredit,
     }),
     [country.code, step, maxStepReached, mode, paysDestination, villeDestination, communeDestinationId, articles,
-      colisList, agence, typesChoisis, offresChoisies, expediteur, destinataire, pickup, paiementCredit]
+      colisList, groupagePhoto, agence, typesChoisis, offresChoisies, expediteur, destinataire, pickup, paiementCredit]
   );
   const draft = useFormDraft(
     'tourshop:expedition-extrapays',
@@ -523,6 +525,7 @@ export default function ExtrapaysFormPage() {
       setCommuneDestinationId(d.communeDestinationId ?? '');
       setArticles(d.articles ?? []);
       setColisList(d.colisList ?? []);
+      setGroupagePhoto(d.groupagePhoto ?? null);
       setAgence(d.agence ?? null);
       setTypesChoisis(d.typesChoisis ?? {});
       setOffresChoisies(Array.isArray(d.offresChoisies) ? d.offresChoisies : []);
@@ -549,7 +552,7 @@ export default function ExtrapaysFormPage() {
     setExpediteur((e) => fillEmptyFields(e, expediteurFromProfile(user)));
   }, [user]);
 
-  const expediteurOk = contactIsComplete(expediteur) && !identityExpired(expediteur);
+  const expediteurOk = contactIsComplete(expediteur) && identityOk(expediteur);
 
   const goToStep = (n) => {
     setStep(n);
@@ -565,6 +568,7 @@ export default function ExtrapaysFormPage() {
     setSubmitError('');
     setRecapOpen(false);
     setMode('');
+    setGroupagePhoto(null);
     setPaysDestination('');
     setVilleDestination('');
     setCommuneDestinationId('');
@@ -702,9 +706,9 @@ export default function ExtrapaysFormPage() {
     ? colisList.length > 0 && colisList.every(ldColisOk)
     : articles.length > 0 && articles.every((a) => Number(a.poids) > 0);
 
-  // LD : photo obligatoire par colis pour enregistrer, mais pas pour le devis.
-  // En agence, l'API n'accepte pas de photo (pas de colis unitaire).
-  const missingPhotoIndex = isLD ? colisList.findIndex((c) => !c.photo) : -1;
+  // Photo obligatoire pour enregistrer, mais pas pour le devis : une par colis
+  // en LD, une pour l'ensemble en groupage (envoyée sur colis[0]).
+  const missingPhotoIndex = isLD ? colisList.findIndex((c) => !c.photo) : (groupagePhoto ? -1 : 0);
   const photosOk = missingPhotoIndex === -1;
 
   // Devis dès que trajet et contenu sont saisis (en LD, le backend exige au moins un produit par colis).
@@ -913,11 +917,16 @@ export default function ExtrapaysFormPage() {
   // Étape 5 (« Remise ») -> récapitulatif. Si un contact a été invalidé entre-temps,
   // retour à son étape avec les erreurs.
   const handleVerify = () => {
+    if (!trajetOk) {
+      goToStep(1);
+      toast.error('Complétez le trajet : mode, destination et agence de départ.');
+      return;
+    }
     // Un brouillon restauré peut arriver ici sans photo.
     if (!photosOk) {
       goToStep(2);
       setOpenColis(missingPhotoIndex);
-      toast.error('Ajoutez une photo pour chaque colis.');
+      toast.error(isLD ? 'Ajoutez une photo pour chaque colis.' : 'Ajoutez une photo de votre colis.');
       return;
     }
     if (!expediteurOk) {
@@ -934,6 +943,39 @@ export default function ExtrapaysFormPage() {
     }
     setSubmitError('');
     setRecapOpen(true);
+  };
+
+  // Barre d'étapes : on ne saute pas plus loin que la première étape incomplète
+  // (une saisie modifiée en arrière peut invalider une étape déjà visitée).
+  const goToStepChecked = (n) => {
+    if (n <= step) {
+      goToStep(n);
+      return;
+    }
+    if (n > 1 && !trajetOk) {
+      goToStep(1);
+      toast.error('Complétez le trajet : mode, destination et agence de départ.');
+      return;
+    }
+    if (n > 2 && (!canContinueContenu || !photosOk)) {
+      goToStep(2);
+      if (!photosOk) setOpenColis(missingPhotoIndex);
+      toast.error(!photosOk ? (isLD ? 'Ajoutez une photo pour chaque colis.' : 'Ajoutez une photo de votre colis.') : 'Complétez le contenu de votre envoi.');
+      return;
+    }
+    if (n > 3 && !expediteurOk) {
+      goToStep(3);
+      setShowExpediteurErrors(true);
+      focusFirstInvalid();
+      return;
+    }
+    if (n > 4 && !destinataireOk) {
+      goToStep(4);
+      setShowDestinataireErrors(true);
+      focusFirstInvalid();
+      return;
+    }
+    goToStep(n);
   };
 
   const estimateTotal = computeEstimateTotal(mode, devis, typesChoisis, withOffres ? offres : null, offresChoisies);
@@ -979,6 +1021,9 @@ export default function ExtrapaysFormPage() {
           ...base,
           colis: [{
             articles: articles.map((a) => ({ produit_id: a.produit_id, poids: Number(a.poids) })),
+            // Photo obligatoire côté app ; la doc API ne la prévoit pas dans ce
+            // mode (voir DEMANDES_BACKEND_CLIENT.md Q1) : à confirmer en prod.
+            photo: groupagePhoto,
           }],
           types_choisis: typesToSend,
         };
@@ -1118,7 +1163,7 @@ export default function ExtrapaysFormPage() {
       />
       <div className="page-container pb-2 pt-1">
         {draft.restored && <DraftRestoredBanner onReset={resetForm} className="mb-3" />}
-        <StepBar step={step} labels={stepLabels} maxStepReached={maxStepReached} onStepClick={goToStep} />
+        <StepBar step={step} labels={stepLabels} maxStepReached={maxStepReached} onStepClick={goToStepChecked} />
 
         {/* ---------- Étape 1 : Trajet ---------- */}
         {step === 1 && (
@@ -1530,6 +1575,23 @@ export default function ExtrapaysFormPage() {
                 </div>
               )}
 
+              {articles.length > 0 && (
+                <div className="card p-3.5">
+                  <ProofPicker
+                    file={groupagePhoto}
+                    onChange={setGroupagePhoto}
+                    label="Photo du colis"
+                    optional={false}
+                    icon={Camera}
+                    camera
+                    removeLabel="Retirer la photo du colis"
+                  />
+                  {!groupagePhoto && (
+                    <p className="mt-1.5 text-caption text-amber-700">Prenez en photo les colis que vous remettez à l'agence.</p>
+                  )}
+                </div>
+              )}
+
               {!withOffres && groupes.length > 0 && devisStatus !== 'error' && (
                 <div className="space-y-2.5 pt-2">
                   <h3 className="font-heading text-[15px] font-semibold text-surface-900">Mode d'expédition par catégorie</h3>
@@ -1545,7 +1607,7 @@ export default function ExtrapaysFormPage() {
 
             <ActionDock>
               <DockTotal label="Estimation" amount={totalLabel} status={devisStatus} />
-              <button type="button" className="btn-primary h-12 flex-1" disabled={!canContinueContenu} onClick={() => goToStep(3)}>
+              <button type="button" className="btn-primary h-12 flex-1" disabled={!canContinueContenu || !photosOk} onClick={() => goToStep(3)}>
                 {withOffres
                   ? devisReady && offres.length > 0 && offresCochees.length === 0 ? 'Choisir une offre' : 'Continuer'
                   : devisReady && !groupageAllChoicesMade ? 'Choisir les modes' : 'Continuer'}
@@ -1560,10 +1622,10 @@ export default function ExtrapaysFormPage() {
             <div className="space-y-3">
               <h2 className="font-heading text-lg font-semibold text-surface-900">Qui envoie le colis ?</h2>
               <ContactFields title="Expéditeur" data={expediteur} onChange={setExpediteur} showErrors={showExpediteurErrors}>
-                <IdentityFields data={expediteur} onChange={setExpediteur} />
+                <IdentityFields data={expediteur} onChange={setExpediteur} showErrors={showExpediteurErrors} />
               </ContactFields>
               {!expediteurOk && (
-                <p className="text-caption text-surface-500">Nom, téléphone, adresse et ville sont requis.</p>
+                <p className="text-caption text-surface-500">Nom, téléphone, adresse, ville et numéro de pièce d'identité sont requis.</p>
               )}
             </div>
 

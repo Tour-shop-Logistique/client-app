@@ -83,8 +83,9 @@ const toNestedFormData = (value, fd = new FormData(), prefix = '') => {
 
 // Registers a shipment after the devis step — see
 // api-enregistrement-expedition-client.md for the payload/response per mode.
-// A colis may carry a `photo` (File: jpeg/png/jpg/webp, 5 Mo max) in modes
-// `interville` and `livraison_domicile`: the body is then sent as multipart.
+// A colis may carry a `photo` (File: jpeg/png/jpg/webp, 5 Mo max) in all
+// modes (groupage: on colis[0], not documented by the API): the body is then
+// sent as multipart.
 const storeExpedition = async (payload) => {
   const hasPhoto = (payload.colis ?? []).some((c) => c.photo instanceof File);
   const { data } = hasPhoto
