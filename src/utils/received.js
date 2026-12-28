@@ -10,6 +10,19 @@ export const rememberReceived = (list) => {
 
 export const getReceived = (id) => cache.get(String(id)) || null;
 
+// Colis réellement destinés au compte connecté : vus dans `mes-expeditions`, et
+// pas seulement trouvés par code (accueil, « Colis reçus »). Seuls ceux-là
+// donnent droit à la facture. Lié au jeton : ne survit pas à un changement de compte.
+const mine = new Map();
+const currentToken = () => localStorage.getItem('token');
+
+export const rememberMine = (list) => {
+  rememberReceived(list);
+  list.forEach((e) => { if (e?.id) mine.set(String(e.id), currentToken()); });
+};
+
+export const isMine = (id) => Boolean(currentToken()) && mine.get(String(id)) === currentToken();
+
 // Mission de livraison créée par le destinataire (réponse 201 de
 // demander-livraison) : conservée localement pour pouvoir payer le livreur
 // ensuite, l'API destinataire ne listant pas les missions.

@@ -13,7 +13,7 @@ import { openAuthSheet } from '../../store/slices/uiSlice';
 import { apiErrorMessage } from '../../utils/marketplace';
 import { formatDate } from '../../utils/format';
 import { contactField, matchesExpeditionSearch, villeDepart, villeDestination } from '../../utils/expeditionStatus';
-import { rememberReceived, canRequestHomeDelivery } from '../../utils/received';
+import { rememberMine, rememberReceived, canRequestHomeDelivery } from '../../utils/received';
 import { receivedDetailPath } from '../../routes';
 
 // « Colis reçus » : expéditions dont l'utilisateur est le destinataire
@@ -122,7 +122,7 @@ export default function ReceivedListPage() {
     setError(null);
     try {
       const res = await destinataireService.myShipments(p);
-      rememberReceived(res.items);
+      rememberMine(res.items);
       setItems((prev) => (p > 1 ? [...prev, ...res.items] : res.items));
       setPage(res.page);
       setLastPage(res.lastPage);

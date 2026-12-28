@@ -13,12 +13,13 @@ import ExpeditionStatusBadge from '../../components/expedition/ExpeditionStatusB
 import TrackingTimeline from '../../components/expedition/TrackingTimeline';
 import MissionRequest from '../../components/expedition/MissionRequest';
 import PaymentSection from '../../components/expedition/PaymentSection';
+import InvoiceDownloadButton from '../../components/invoice/InvoiceDownloadButton';
 import destinataireService from '../../services/destinataireService';
 import { getStatutMeta, getTypeLabel, contactField, CLOSED_STATUSES } from '../../utils/expeditionStatus';
 import { formatDate, formatPrice } from '../../utils/format';
 import { arrivalAgence } from '../../utils/expedition';
 import {
-  getReceived, rememberReceived, recipientMission, saveRecipientMission, canRequestHomeDelivery,
+  getReceived, isMine, rememberMine, rememberReceived, recipientMission, saveRecipientMission, canRequestHomeDelivery,
 } from '../../utils/received';
 import { ROUTES } from '../../routes';
 
@@ -70,17 +71,22 @@ function WhatsAppAgence({ phone, reference }) {
   );
 }
 
+// Expédition complète (montant et colis) : `mes-expeditions`, pas la réponse
+// réduite de `rechercher`. Nécessaire pour établir la facture, réservée au
+// destinataire du colis (jamais pour le colis d'un tiers trouvé par code).
+const isComplete = (exp) => isMine(exp?.id) && filled(exp?.montant_expedition) && Array.isArray(exp?.colis);
+
 async function findReceived(id) {
   const cached = getReceived(id);
-  if (cached) return cached;
+  if (isComplete(cached)) return cached;
   for (let p = 1; p <= MAX_PAGES; p += 1) {
     const res = await destinataireService.myShipments(p);
-    rememberReceived(res.items);
+    rememberMine(res.items);
     const hit = res.items.find((e) => String(e.id) === String(id));
     if (hit) return hit;
     if (p >= res.lastPage) break;
   }
-  return null;
+  return cached;
 }
 
 const MISSION_STATUT = {
@@ -100,15 +106,19 @@ export default function ReceivedDetailPage() {
 
   useEffect(() => {
     let alive = true;
-    if (!exp && isAuthenticated) {
-      setLoading(true);
+    const cached = getReceived(id);
+    if (!isComplete(cached) && isAuthenticated) {
+      // Colis trouvé par code : déjà affiché, complété en arrière-plan.
+      if (!cached) setLoading(true);
       findReceived(id)
-        .then((e) => { if (alive) setExp(e); })
+        .then((e) => {
+          if (alive && e) setExp((prev) => (prev?.id === e.id ? { ...e, ...prev } : e));
+        })
         .catch(() => {})
         .finally(() => { if (alive) setLoading(false); });
     }
     return () => { alive = false; };
-  }, [id, exp, isAuthenticated]);
+  }, [id, isAuthenticated]);
 
   useEffect(() => { if (exp) setMission(recipientMission(exp)); }, [exp]);
 
@@ -240,6 +250,10 @@ export default function ReceivedDetailPage() {
             )}
           </dl>
         </section>
+
+        {isComplete(exp) && !['cancelled', 'refused'].includes(exp.statut_expedition) && (
+          <InvoiceDownloadButton expedition={exp} className="btn-secondary w-full" />
+        )}
 
         {filled(sender.nom) && (
           <section className="card p-4">
