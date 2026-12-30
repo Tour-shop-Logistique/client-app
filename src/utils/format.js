@@ -31,6 +31,11 @@ export const currencyLabel = (code = defaultCurrency) => {
   }
 };
 
+// Libellé de devise de la facture, identique à celui de l'agence : le code ISO
+// plutôt qu'un « $ » ambigu (USD, CAD…).
+const INVOICE_LABELS = { XOF: 'FCFA', XAF: 'FCFA', EUR: '€', GBP: '£' };
+export const getCurrencyLabel = (code) => INVOICE_LABELS[code || 'XOF'] || code;
+
 const maxDecimals = (code) => {
   if (!isIsoCode(code) || CFA.has(code)) return 0;
   try {

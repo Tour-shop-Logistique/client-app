@@ -4,6 +4,8 @@ import { FileDown, Loader2 } from 'lucide-react';
 import { toast } from 'sonner';
 import ReceiptA4 from './ReceiptA4';
 import { domNodeToPdfBlob } from '../../utils/domToPdf';
+import { getEuroRate } from '../../utils/exchangeRate';
+import { expeditionCurrency } from '../../utils/format';
 import expeditionService from '../../services/expeditionService';
 
 // Attend que les logos de la facture soient chargés : html2canvas capture
@@ -16,6 +18,25 @@ const waitForImages = (node) => Promise.all(
     })
   )),
 );
+
+// Logo de l'agence, seulement s'il est réellement capturable (joignable, CORS
+// autorisé, pas trop lent) : sinon la facture utilise le logo Tour Shop.
+const usableLogo = (src) => new Promise((resolve) => {
+  if (!src) {
+    resolve(null);
+    return;
+  }
+  const img = new Image();
+  const timer = setTimeout(() => resolve(null), 6000);
+  const done = (value) => {
+    clearTimeout(timer);
+    resolve(value);
+  };
+  img.crossOrigin = 'anonymous';
+  img.onload = () => done(src);
+  img.onerror = () => done(null);
+  img.src = src;
+});
 
 const saveBlob = (blob, filename) => {
   const url = URL.createObjectURL(blob);
@@ -50,7 +71,7 @@ export default function InvoiceDownloadButton({
         await waitForImages(nodeRef.current);
         const blob = await domNodeToPdfBlob(nodeRef.current);
         if (!alive) return;
-        const ref = String(target.reference || target.id).replace(/[^\w-]+/g, '-');
+        const ref = String(target.expedition.reference || target.expedition.id).replace(/[^\w-]+/g, '-');
         saveBlob(blob, `Facture-${ref}.pdf`);
         toast.success('Facture téléchargée.');
       } catch {
@@ -73,7 +94,12 @@ export default function InvoiceDownloadButton({
       const full = expedition ?? await expeditionService
         .clientShow(expeditionId)
         .then((res) => res.data ?? res);
-      setTarget(full);
+      // Tout ce que la facture affiche doit être prêt avant la capture.
+      const [logo, tauxEur] = await Promise.all([
+        usableLogo(full.agence?.logo),
+        getEuroRate(expeditionCurrency(full)),
+      ]);
+      setTarget({ expedition: full, agency: { ...full.agence, logo }, tauxEur });
     } catch {
       toast.error('Impossible de charger la facture pour le moment.');
       setBusy(false);
@@ -88,7 +114,7 @@ export default function InvoiceDownloadButton({
       </button>
       {target && createPortal(
         <div aria-hidden="true" style={{ position: 'fixed', top: 0, left: '-10000px', pointerEvents: 'none' }}>
-          <ReceiptA4 ref={nodeRef} expedition={target} agency={target.agence} />
+          <ReceiptA4 ref={nodeRef} {...target} />
         </div>,
         document.body,
       )}
