@@ -24,13 +24,27 @@ const pageBreaks = (blocks, end, firstRoom, nextRoom) => {
     return [...cuts, end];
 };
 
+// html2canvas recopie la page dans une iframe et y RECHARGE les feuilles de style
+// depuis le réseau. Si le fichier ne répond pas (connexion coupée, ancien nom
+// supprimé par un déploiement), la facture sort sans aucune mise en forme. On
+// lui fournit donc les règles déjà chargées dans la page : fichiers <link> en
+// production, balises <style> avec le serveur de développement Vite.
+const loadedCss = () => Array.from(document.styleSheets).map((sheet) => {
+    try {
+        return Array.from(sheet.cssRules).map((rule) => rule.cssText).join('\n');
+    } catch {
+        return ''; // feuille d'un autre domaine (polices Google) : illisible
+    }
+}).join('\n');
+
 // html2canvas mesure la ligne de base des polices avec une image témoin 1x1
 // ajoutée au document. Tailwind passe les images en `display: block`, ce qui
 // fausse la mesure et décale tout le texte vers le bas.
-const withFontMetricsFix = async (capture) => {
+const withCaptureStyles = async (css, capture) => {
     const style = document.createElement('style');
-    style.textContent = 'body > div > img[width="1"][height="1"] { display: inline !important; }';
-    document.head.appendChild(style);
+    style.textContent = `${css}\nbody > div > img[width="1"][height="1"] { display: inline !important; }`;
+    // En tête : les styles propres aux composants gardent leur priorité.
+    document.head.prepend(style);
     try {
         return await capture();
     } finally {
@@ -69,11 +83,19 @@ export async function domNodeToPdfBlob(node) {
     const tableEnd = theadEl ? rel(theadEl.closest('table')).bottom : 0;
     const blocks = Array.from(node.querySelectorAll('.no-break')).map(rel);
 
-    const canvas = await withFontMetricsFix(() => html2canvas(node, {
+    const css = loadedCss();
+    // Mieux vaut un message d'erreur qu'une facture illisible (`.flex` : classe
+    // Tailwind de la facture, absente si la feuille principale manque).
+    if (!css.includes('.flex') || getComputedStyle(node).display !== 'flex') {
+        throw new Error('Styles de la facture indisponibles');
+    }
+    const canvas = await withCaptureStyles(css, () => html2canvas(node, {
         scale: Math.min(3, Math.sqrt(MAX_PIXELS / (box.width * box.height))),
         useCORS: true,
         backgroundColor: '#ffffff',
         logging: false,
+        // Feuilles déjà recopiées, et polices web que la facture n'utilise pas.
+        ignoreElements: (el) => el.tagName === 'LINK' && el.rel === 'stylesheet',
     }));
     const ratio = canvas.width / box.width;
 

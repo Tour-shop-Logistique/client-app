@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { FileDown, Loader2 } from 'lucide-react';
 import { toast } from 'sonner';
 import ReceiptA4 from './ReceiptA4';
+import CompanyLogo from '../../assets/logo_transparent.png';
 import { domNodeToPdfBlob } from '../../utils/domToPdf';
 import { getEuroRate } from '../../utils/exchangeRate';
 import { expeditionCurrency } from '../../utils/format';
@@ -19,9 +20,11 @@ const waitForImages = (node) => Promise.all(
   )),
 );
 
-// Logo de l'agence, seulement s'il est réellement capturable (joignable, CORS
-// autorisé, pas trop lent) : sinon la facture utilise le logo Tour Shop.
-const usableLogo = (src) => new Promise((resolve) => {
+const LOGO_MAX = 400; // px : imprimé à ~17 mm, certaines agences envoient une affiche
+
+// Logo converti en image embarquée, pour ne plus dépendre du réseau pendant la
+// capture. null s'il n'est pas capturable (injoignable, CORS refusé, trop lent).
+const embedLogo = (src) => new Promise((resolve) => {
   if (!src) {
     resolve(null);
     return;
@@ -33,7 +36,23 @@ const usableLogo = (src) => new Promise((resolve) => {
     resolve(value);
   };
   img.crossOrigin = 'anonymous';
-  img.onload = () => done(src);
+  img.onload = () => {
+    try {
+      const ratio = Math.min(1, LOGO_MAX / Math.max(img.naturalWidth, img.naturalHeight));
+      const canvas = document.createElement('canvas');
+      const w = img.naturalWidth * ratio;
+      const h = img.naturalHeight * ratio;
+      // Centré dans un carré : html2canvas ignore `object-contain` et
+      // déformerait un logo rectangulaire.
+      const side = Math.max(1, Math.round(Math.max(w, h)));
+      canvas.width = side;
+      canvas.height = side;
+      canvas.getContext('2d').drawImage(img, (side - w) / 2, (side - h) / 2, w, h);
+      done(canvas.toDataURL('image/png'));
+    } catch {
+      done(null);
+    }
+  };
   img.onerror = () => done(null);
   img.src = src;
 });
@@ -74,7 +93,8 @@ export default function InvoiceDownloadButton({
         const ref = String(target.expedition.reference || target.expedition.id).replace(/[^\w-]+/g, '-');
         saveBlob(blob, `Facture-${ref}.pdf`);
         toast.success('Facture téléchargée.');
-      } catch {
+      } catch (error) {
+        console.error('Génération de la facture :', error);
         if (alive) toast.error('Impossible de générer la facture pour le moment.');
       } finally {
         if (alive) {
@@ -96,7 +116,7 @@ export default function InvoiceDownloadButton({
         .then((res) => res.data ?? res);
       // Tout ce que la facture affiche doit être prêt avant la capture.
       const [logo, tauxEur] = await Promise.all([
-        usableLogo(full.agence?.logo),
+        embedLogo(full.agence?.logo).then((agencyLogo) => agencyLogo ?? embedLogo(CompanyLogo)),
         getEuroRate(expeditionCurrency(full)),
       ]);
       setTarget({ expedition: full, agency: { ...full.agence, logo }, tauxEur });
