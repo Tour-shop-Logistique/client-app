@@ -99,15 +99,17 @@ export default function HomePage() {
   const countryName = useSelector((state) => state.country.name);
   const cartCount = useSelector(selectCartCount);
   const unreadCount = useSelector(selectUnreadCount);
-  const { items: expeditions, status: expStatus } = useSelector((state) => state.expeditions);
+  const { items: expeditions } = useSelector((state) => state.expeditions);
 
   const [trackingCode, setTrackingCode] = useState('');
   const [searching, setSearching] = useState(false);
   const [publicResult, setPublicResult] = useState(null); // suivi public (sans compte)
 
+  // Une seule fois par visite : dependre du statut ou du nombre d'envois relancait
+  // la requete sans fin pour un client qui n'en a aucun.
   useEffect(() => {
-    if (isAuthenticated && expStatus === 'idle' && expeditions.length === 0) dispatch(fetchExpeditions());
-  }, [dispatch, isAuthenticated, expStatus, expeditions.length]);
+    if (isAuthenticated) dispatch(fetchExpeditions());
+  }, [dispatch, isAuthenticated]);
 
   const liveParcel = expeditions.find((e) => !CLOSED_STATUSES.includes(e.statut_expedition));
   const name = firstName(user);

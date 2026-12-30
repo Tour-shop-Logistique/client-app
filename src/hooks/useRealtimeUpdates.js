@@ -211,7 +211,7 @@ function soundFor(eventType, item, role) {
     case 'announcement.created':
       return 'default';
     case 'expedition.status_changed':
-      return item?.statut_expedition === 'refused' ? 'alert' : 'default';
+      return ['refused', 'cancelled'].includes(item?.statut_expedition) ? 'alert' : 'default';
     case 'marketplace.CommandeMarketplace.paiement_declare':
       return role === 'acheteur' ? null : 'default';
     case 'marketplace.CommandeMarketplace.payee':

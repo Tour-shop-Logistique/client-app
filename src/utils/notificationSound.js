@@ -14,6 +14,7 @@
 // y ajoute vibration + re-alerte depuis le service worker (public/push-sw.js).
 
 const STORAGE_KEY = 'ts-notification-sound';
+const MAX_DELAY_MS = 3000; // au-dela, une sonnerie restee bloquee n'est plus jouee
 const THROTTLE_MS = 2000; // evite le double son WebSocket + push pour un meme evenement
 
 let ctx = null;
@@ -136,7 +137,13 @@ function ring(kind) {
   if (!audio) return;
   const start = () => (RINGTONES[kind] || RINGTONES.default)();
   if (audio.state === 'running') start();
-  else audio.resume().then(() => audio.state === 'running' && start()).catch(() => {});
+  else {
+    // Son bloque : resume() peut n'aboutir qu'au prochain toucher, bien plus tard.
+    const asked = Date.now();
+    audio.resume()
+      .then(() => audio.state === 'running' && Date.now() - asked < MAX_DELAY_MS && start())
+      .catch(() => {});
+  }
   try {
     navigator.vibrate?.(VIBRATIONS[kind] || VIBRATIONS.default);
   } catch {
@@ -165,14 +172,13 @@ export function previewNotificationSound(kind = 'default') {
   ring(kind);
 }
 
-// Deverrouillage au premier geste (politique d'autoplay des navigateurs).
+// Deverrouillage au premier geste (politique d'autoplay des navigateurs). Les
+// ecouteurs restent en place : iOS recoupe le son apres un appel, un verrouillage
+// ou un passage en arriere-plan, et seul un nouveau geste peut le retablir.
 if (typeof window !== 'undefined') {
   const unlock = () => {
     const audio = getContext();
     if (audio && audio.state !== 'running') audio.resume().catch(() => {});
-    if (audio?.state === 'running' || !audio) {
-      ['pointerdown', 'touchend', 'keydown'].forEach((evt) => window.removeEventListener(evt, unlock, true));
-    }
   };
   ['pointerdown', 'touchend', 'keydown'].forEach((evt) => window.addEventListener(evt, unlock, true));
 }
