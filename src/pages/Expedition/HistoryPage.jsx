@@ -10,11 +10,13 @@ import { BoxArt, EmptyParcelArt } from '../../components/illustrations';
 import { fetchExpeditions, fetchExpeditionStats } from '../../store/slices/expeditionSlice';
 import { openAuthSheet } from '../../store/slices/uiSlice';
 import { formatDate, formatExpeditionPrice } from '../../utils/format';
+import { getPromo } from '../../utils/promo';
 import {
   EN_COURS_STATUSES, getProgress, getTypeLabel, STATUS_FILTERS, villeDepart, villeDestination,
   matchesExpeditionSearch, normalizeSearch,
 } from '../../utils/expeditionStatus';
 import { ROUTES, expeditionDetailPath } from '../../routes';
+import { isRecipient } from '../../utils/shipmentRole';
 
 function StatCards({ stats }) {
   if (!stats) return null;
@@ -75,10 +77,14 @@ function ExpeditionCard({ exp }) {
         )}
 
         <div className="mt-2.5 flex flex-wrap items-center gap-1.5 text-[11px] font-medium text-surface-600">
+          {isRecipient(exp) && <span className="rounded-full bg-orange-50 px-2 py-0.5 text-amber-800">À recevoir</span>}
           <span className="rounded-full bg-surface-100 px-2 py-0.5">{formatDate(exp.created_at)}</span>
           <span className="rounded-full bg-surface-100 px-2 py-0.5">{getTypeLabel(exp.type_expedition)}</span>
           {nbColis > 0 && <span className="rounded-full bg-surface-100 px-2 py-0.5">{nbColis} colis</span>}
-          <span className="ml-auto font-heading text-sm font-bold text-surface-900">{formatExpeditionPrice(exp.montant_expedition, exp)}</span>
+          <span className="ml-auto inline-flex items-baseline gap-1.5 whitespace-nowrap">
+            {getPromo(exp) && <span className="text-surface-400 line-through">{formatExpeditionPrice(getPromo(exp).avant, exp)}</span>}
+            <span className="font-heading text-sm font-bold text-surface-900">{formatExpeditionPrice(exp.montant_expedition, exp)}</span>
+          </span>
         </div>
       </div>
 
@@ -89,6 +95,12 @@ function ExpeditionCard({ exp }) {
 
 const norm = normalizeSearch;
 
+const ROLE_TABS = [
+  { key: 'all', label: 'Tous', match: () => true },
+  { key: 'expediteur', label: 'Envoyés', match: (e) => !isRecipient(e) },
+  { key: 'destinataire', label: 'À recevoir', match: isRecipient },
+];
+
 export default function HistoryPage() {
   const dispatch = useDispatch();
   const navigate = useNavigate();
@@ -97,6 +109,8 @@ export default function HistoryPage() {
 
   const [filter, setFilter] = useState('all');
   const [query, setQuery] = useState('');
+  const [role, setRole] = useState('all');
+  const byRole = useMemo(() => items.filter(ROLE_TABS.find((t) => t.key === role).match), [items, role]);
   const [searching, setSearching] = useState(false);
 
   useEffect(() => {
@@ -108,14 +122,14 @@ export default function HistoryPage() {
 
   const counts = useMemo(() => {
     const map = {};
-    for (const f of STATUS_FILTERS) map[f.key] = items.filter((e) => f.match(e.statut_expedition)).length;
+    for (const f of STATUS_FILTERS) map[f.key] = byRole.filter((e) => f.match(e.statut_expedition)).length;
     return map;
-  }, [items]);
+  }, [byRole]);
 
   const filtered = useMemo(() => {
     const f = STATUS_FILTERS.find((x) => x.key === filter) || STATUS_FILTERS[0];
-    return items.filter((e) => f.match(e.statut_expedition) && matchesExpeditionSearch(e, query));
-  }, [items, filter, query]);
+    return byRole.filter((e) => f.match(e.statut_expedition) && matchesExpeditionSearch(e, query));
+  }, [byRole, filter, query]);
 
   // Même recherche que sur l'accueil : GET /expedition/client/list (fetchExpeditions),
   // puis correspondance exacte sur la référence -> ouverture du détail. Pendant la
@@ -214,7 +228,7 @@ export default function HistoryPage() {
             >
               <span className="icon-tile h-10 w-10 rounded-xl bg-orange-100 text-amber-700"><Inbox size={18} /></span>
               <span className="min-w-0 flex-1">
-                <span className="block text-sm font-semibold text-surface-900">Colis reçus</span>
+                <span className="block text-sm font-semibold text-surface-900">Suivre un colis par référence</span>
                 <span className="block text-xs text-surface-500">Suivez les colis qui vous sont envoyés et faites-vous livrer</span>
               </span>
               <ChevronRight size={18} className="shrink-0 text-surface-300" />
@@ -245,6 +259,21 @@ export default function HistoryPage() {
                 </button>
               )}
             </form>
+
+            <div className="grid grid-cols-3 gap-1 rounded-2xl bg-white p-1 shadow-card" role="tablist" aria-label="Sens des colis">
+              {ROLE_TABS.map((t) => (
+                <button
+                  key={t.key}
+                  type="button"
+                  role="tab"
+                  aria-selected={role === t.key}
+                  onClick={() => setRole(t.key)}
+                  className={`h-10 rounded-xl text-xs font-semibold ${role === t.key ? 'bg-primary-600 text-white' : 'text-surface-600'}`}
+                >
+                  {t.label}
+                </button>
+              ))}
+            </div>
 
             <div className="no-scrollbar -mx-4 flex gap-2 overflow-x-auto px-4">
               {STATUS_FILTERS.map((f) => (

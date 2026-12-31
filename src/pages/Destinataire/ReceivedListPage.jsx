@@ -14,7 +14,7 @@ import { apiErrorMessage } from '../../utils/marketplace';
 import { formatDate } from '../../utils/format';
 import { contactField, matchesExpeditionSearch, villeDepart, villeDestination } from '../../utils/expeditionStatus';
 import { rememberMine, rememberReceived, canRequestHomeDelivery } from '../../utils/received';
-import { receivedDetailPath } from '../../routes';
+import { expeditionDetailPath, receivedDetailPath } from '../../routes';
 
 // « Colis reçus » : expéditions dont l'utilisateur est le destinataire
 // (rapprochement par compte ou par téléphone), et recherche par référence
@@ -25,7 +25,7 @@ function ReceivedCard({ exp }) {
   const to = exp.agence_arrivee?.ville || exp.pays_destination || villeDestination(exp);
   return (
     <Link
-      to={receivedDetailPath(exp.id)}
+      to={expeditionDetailPath(exp.id)}
       className="group flex items-stretch gap-3 rounded-2xl bg-white p-4 shadow-card transition active:scale-[0.99]"
     >
       <span className="icon-tile h-11 w-11 self-start rounded-[14px] bg-orange-100 text-amber-700">

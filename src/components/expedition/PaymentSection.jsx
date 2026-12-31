@@ -14,6 +14,7 @@ import {
   formatDateTime, formatPrice, expeditionCurrency, currencyLabel,
 } from '../../utils/format';
 import { apiErrorMessage, storageUrl } from '../../utils/marketplace';
+import { getPromo } from '../../utils/promo';
 
 // Paiement à distance avec preuves (user-parcour/CHANGEMENTS_APPS_CLIENT_LIVREUR.md §3) :
 //  1. le client voit le total à régler (`accounting_details.total_client_due`) ;
@@ -102,7 +103,7 @@ function AgencyMethods({ methods, selected, onSelect }) {
 // Formulaire de dépôt de preuve. `mode` : 'frais' (route générique) ou
 // 'livreur' (payer-livreur du destinataire, sans objet de paiement).
 function ProofForm({
-  expedition, viewer, mode, mission, defaultAmount, currency, onDone, onCancel, lockedObject = null,
+  expedition, viewer, attached, mode, mission, defaultAmount, currency, onDone, onCancel, lockedObject = null,
 }) {
   const [methods, setMethods] = useState(null);
   const [methodId, setMethodId] = useState(null);
@@ -152,7 +153,7 @@ function ProofForm({
     };
     try {
       if (forDriver) await destinataireService.payDriver(fields);
-      else if (viewer === 'destinataire') await destinataireService.submitProof(fields);
+      else if (viewer === 'destinataire' || attached) await destinataireService.submitProof(fields);
       else await paymentService.submitProof(fields);
       toast.success('Preuve de paiement envoyée', {
         description: forDriver ? 'Le paiement du livreur est enregistré.' : 'L’agence va la vérifier. Vous serez prévenu de sa décision.',
@@ -349,7 +350,7 @@ const annexesNote = (expedition) => {
 };
 
 export default function PaymentSection({
-  expedition, viewer = 'client', refreshKey = 0, driverMission = null,
+  expedition, viewer = 'client', refreshKey = 0, driverMission = null, attached = false,
 }) {
   const [proofs, setProofs] = useState(null);
   const [proofsError, setProofsError] = useState(false);
@@ -467,6 +468,12 @@ export default function PaymentSection({
               </dd>
             </div>
           ))}
+          {getPromo(expedition) && (
+            <div className="flex justify-between gap-3 py-2 text-emerald-700">
+              <dt>Remise promo (déjà déduite)</dt>
+              <dd className="text-right font-medium">−{formatPrice(getPromo(expedition).remise, currency)}</dd>
+            </div>
+          )}
           <div className="flex justify-between py-2">
             <dt className="text-surface-500">Total à régler</dt>
             <dd className="font-semibold text-surface-900">{formatPrice(total, currency)}</dd>
@@ -534,6 +541,7 @@ export default function PaymentSection({
             key={sheet}
             expedition={expedition}
             viewer={viewer}
+            attached={attached}
             mode={sheet === 'annexes' ? 'frais' : sheet}
             lockedObject={sheet === 'annexes' ? 'frais_annexes' : null}
             mission={driverMission}

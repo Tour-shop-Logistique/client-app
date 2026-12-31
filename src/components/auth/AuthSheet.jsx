@@ -3,7 +3,7 @@ import { useDispatch, useSelector } from 'react-redux';
 import { Mail, MapPin, Phone } from 'lucide-react';
 import { toast } from 'sonner';
 import fr from 'react-phone-number-input/locale/fr';
-import PhoneInput, { isPossiblePhoneNumber } from 'react-phone-number-input';
+import PhoneInput, { getCountryCallingCode, isPossiblePhoneNumber } from 'react-phone-number-input';
 import flags from 'react-phone-number-input/flags';
 import 'react-phone-number-input/style.css';
 import { splitPhone, getPhoneLengthHint } from '../../utils/phone';
@@ -691,7 +691,15 @@ export default function AuthSheet() {
         open={countrySheetOpen}
         onClose={() => setCountrySheetOpen(false)}
         currentCode={form.codePays}
-        onSelect={(code) => setForm((f) => ({ ...f, codePays: code }))}
+        onSelect={(code) => setForm((f) => {
+          if (code === f.codePays) return f;
+          // Un numéro déjà saisi garde sa partie nationale avec le nouvel indicatif.
+          const reprefix = (value) => {
+            const national = value ? splitPhone(value).national : '';
+            return national ? `+${getCountryCallingCode(code.toUpperCase())}${national}` : '';
+          };
+          return { ...f, codePays: code, telephone: reprefix(f.telephone), whatsapp: reprefix(f.whatsapp) };
+        })}
         title="Votre pays"
         description="Le pays du compte détermine votre agence de rattachement et votre tarification."
       />

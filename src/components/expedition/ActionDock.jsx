@@ -26,16 +26,19 @@ export default function ActionDock({ children }) {
 }
 
 // Montant affiché à gauche du bouton principal, avec état de calcul.
-export function DockTotal({ label, amount, status = 'idle', detail }) {
+export function DockTotal({ label, amount, status = 'idle', detail, before }) {
   return (
     <div className="min-w-0 shrink-0" aria-live="polite">
       <p className="text-caption text-surface-500">{label}</p>
       {status === 'loading' ? (
         <span className="mt-2 flex h-5 items-center" role="status" aria-label="Calcul du tarif en cours"><LoadingDots /></span>
       ) : (
+        <>
+        {before && <p className="whitespace-nowrap text-caption text-surface-400 line-through">{before}</p>}
         <p className={`whitespace-nowrap font-heading text-base font-bold ${amount ? 'text-primary-700' : 'text-surface-400'}`}>
           {amount || '—'}
         </p>
+        </>
       )}
       {detail && status !== 'loading' && <p className="whitespace-nowrap text-caption text-surface-500">{detail}</p>}
     </div>

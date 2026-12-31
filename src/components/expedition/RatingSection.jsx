@@ -38,7 +38,7 @@ function Stars({ value, onChange, readOnly = false }) {
   );
 }
 
-export default function RatingSection({ expeditionId }) {
+export default function RatingSection({ expeditionId, canRate = true }) {
   const [evaluation, setEvaluation] = useState(undefined); // undefined = chargement
   const [note, setNote] = useState(0);
   const [commentaire, setCommentaire] = useState('');
@@ -69,7 +69,7 @@ export default function RatingSection({ expeditionId }) {
     }
   };
 
-  if (evaluation === undefined) return null;
+  if (evaluation === undefined || (!evaluation && !canRate)) return null;
 
   return (
     <section className="card p-4">

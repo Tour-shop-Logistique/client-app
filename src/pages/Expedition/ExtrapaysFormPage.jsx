@@ -30,6 +30,8 @@ import DestinationCountrySheet from '../../components/expedition/DestinationCoun
 import PickupOption from '../../components/expedition/PickupOption';
 import CreditOption from '../../components/expedition/CreditOption';
 import FeeBreakdown from '../../components/expedition/FeeBreakdown';
+import { getPromo, sumPromos } from '../../utils/promo';
+import PromoTag from '../../components/expedition/PromoTag';
 import QuoteLoading from '../../components/expedition/QuoteLoading';
 import { EMPTY_PICKUP, PICKUP_MODE_MESSAGE, missionRequestPayload, pickupPayload } from '../../utils/pickup';
 import { ProofPicker } from '../../components/marketplace/FilePickers';
@@ -176,7 +178,11 @@ function GroupTypeChoice({ group, chosen, onSelect, currency }) {
                   {types.length === 1 && <span className="block text-caption text-surface-500">Seul mode disponible</span>}
                   {cheapest && <span className="block text-caption text-teal-700">Le moins cher</span>}
                 </span>
-                <span className="shrink-0 font-heading text-sm font-bold text-surface-900">{fmt(t.montant_expedition)}</span>
+                <span className="shrink-0 text-right">
+                  {getPromo(t) && <span className="block text-caption text-surface-400 line-through">{fmt(getPromo(t).avant)}</span>}
+                  <span className="block font-heading text-sm font-bold text-surface-900">{fmt(t.montant_expedition)}</span>
+                  <PromoTag promo={getPromo(t)} format={fmt} />
+                </span>
               </button>
             );
           })}
@@ -194,8 +200,7 @@ function OfferCard({ offre, checked, onToggle, currency, categoryNames, articles
   const details = Array.isArray(exp.detail_categories) ? exp.detail_categories : [];
   const catIds = Object.keys(offre.types_choisis || {});
   // Promotion de tarif (api-promotions-tarifs.md) : `montant_expedition` est déjà réduit.
-  const promoRemise = Number(exp.montant_remise_promotion) || 0;
-  const promoNom = typeof exp.promotion === 'string' ? exp.promotion : exp.promotion?.nom || exp.promotion?.libelle || '';
+  const promo = getPromo(exp, offre.montant_total);
   // Produits du panier couverts par l'offre : le partage DHD / CA est fait par le serveur, produit par produit.
   const produits = articles.filter((a) => offre.types_par_produit?.[a.produit_id]);
   const produitNoms = [...new Set(produits.map((a) => a.designation).filter(Boolean))];
@@ -231,17 +236,13 @@ function OfferCard({ offre, checked, onToggle, currency, categoryNames, articles
           {exp.poids_total != null && <span className="block text-caption text-surface-500">Poids : {fmtKg(exp.poids_total)}</span>}
         </span>
         <span className="shrink-0 text-right">
-          {promoRemise > 0 && exp.montant_avant_promotion != null && (
-            <span className="block text-caption text-surface-400 line-through">{fmt(exp.montant_avant_promotion)}</span>
+          {promo && (
+            <span className="block text-caption text-surface-400 line-through">{fmt(promo.avant)}</span>
           )}
           <span className="block font-heading text-sm font-bold text-surface-900">{fmt(offre.montant_total)}</span>
         </span>
       </button>
-      {promoRemise > 0 && (
-        <p className="px-3 pb-2 text-caption font-medium text-emerald-700">
-          {promoNom ? `${promoNom} : ` : 'Promotion : '}-{fmt(promoRemise)}
-        </p>
-      )}
+      {promo && <div className="px-3 pb-2"><PromoTag promo={promo} format={fmt} /></div>}
       {exp.minimum_applique && (
         <p className="mx-3 mb-2 rounded-lg bg-amber-50 px-2.5 py-1.5 text-caption text-amber-800">
           Le tarif de base de cette ligne est de <strong>{fmt(exp.montant_avant_promotion ?? exp.montant_expedition ?? offre.montant_total)}</strong>.
@@ -371,7 +372,10 @@ function SubmitResultScreen({ result, pickupMode, pickupEstimate, currency, cate
                     {typeLabel(exp.type_expedition)} · <span className="font-mono">{exp.reference}</span>
                   </span>
                 </span>
-                <span className="shrink-0 font-heading text-sm font-bold text-primary-700">{fmt(exp.montant_expedition)}</span>
+                <span className="shrink-0 text-right">
+                  {getPromo(exp) && <span className="block text-caption text-surface-400 line-through">{fmt(getPromo(exp).avant)}</span>}
+                  <span className="block font-heading text-sm font-bold text-primary-700">{fmt(exp.montant_expedition)}</span>
+                </span>
               </button>
             ))}
             {nonEnvoyes.length > 0 && (
@@ -983,6 +987,19 @@ export default function ExtrapaysFormPage() {
   // Total à prévoir : envoi + enlèvement à domicile, quand son tarif est connu.
   const pickupFee = pickup.domicile && pickup.estimate?.total != null ? Number(pickup.estimate.total) : null;
   const grandTotalLabel = estimateTotal != null && pickupFee != null ? fmt(Number(estimateTotal) + pickupFee) : totalLabel;
+  // Remise cumulée des lignes retenues dans l'estimation (mêmes choix que `computeEstimateTotal`).
+  const promoLines = () => {
+    if (isLD) return [{ source: devis, price: devis?.montant_expedition }];
+    if (withOffres) return offresCochees.map((o) => ({ source: o.expedition, price: o.montant_total }));
+    return groupes.filter((g) => g.types_eligibles.length > 0).map((g) => {
+      const t = g.types_eligibles.find((x) => x.type_expedition === typesChoisis[g.category_id])
+        ?? g.types_eligibles.reduce((a, b) => (b.montant_expedition < a.montant_expedition ? b : a));
+      return { source: t, price: t.montant_expedition };
+    });
+  };
+  const promo = estimateTotal != null ? sumPromos(promoLines()) : null;
+  const beforeLabel = promo ? fmt(Number(estimateTotal) + promo.remise) : null;
+  const grandBeforeLabel = promo ? fmt(Number(estimateTotal) + promo.remise + (pickupFee ?? 0)) : null;
   const emballage = isLD ? (devis?.details_colis ?? []).reduce((s, d) => s + (Number(d.frais_emballage) || 0), 0) : 0;
   const destination = destinations.find((d) => d.code_pays === paysDestination);
 
@@ -1448,7 +1465,7 @@ export default function ExtrapaysFormPage() {
             </div>
 
             <ActionDock>
-              <DockTotal label={`Estimation · ${colisList.length} colis`} amount={totalLabel} status={devisStatus} />
+              <DockTotal label={`Estimation · ${colisList.length} colis`} amount={totalLabel} before={beforeLabel} status={devisStatus} />
               <button type="button" className="btn-primary h-12 flex-1" disabled={!canContinueContenu || !photosOk} onClick={() => goToStep(3)}>
                 Continuer
               </button>
@@ -1613,7 +1630,7 @@ export default function ExtrapaysFormPage() {
             </div>
 
             <ActionDock>
-              <DockTotal label="Estimation" amount={totalLabel} status={devisStatus} />
+              <DockTotal label="Estimation" amount={totalLabel} before={beforeLabel} status={devisStatus} />
               <button type="button" className="btn-primary h-12 flex-1" disabled={!canContinueContenu || !photosOk} onClick={() => goToStep(3)}>
                 {withOffres
                   ? devisReady && offres.length > 0 && offresCochees.length === 0 ? 'Choisir une offre' : 'Continuer'
@@ -1637,7 +1654,7 @@ export default function ExtrapaysFormPage() {
             </div>
 
             <ActionDock>
-              <DockTotal label="Estimation" amount={totalLabel} status={devisStatus} />
+              <DockTotal label="Estimation" amount={totalLabel} before={beforeLabel} status={devisStatus} />
               <button type="button" className="btn-primary h-12 flex-1" onClick={handleContinueExpediteur}>
                 Continuer
               </button>
@@ -1667,7 +1684,7 @@ export default function ExtrapaysFormPage() {
             </div>
 
             <ActionDock>
-              <DockTotal label="Estimation" amount={totalLabel} status={devisStatus} />
+              <DockTotal label="Estimation" amount={totalLabel} before={beforeLabel} status={devisStatus} />
               <button type="button" className="btn-primary h-12 flex-1" onClick={handleContinueDestinataire}>
                 Continuer
               </button>
@@ -1698,6 +1715,7 @@ export default function ExtrapaysFormPage() {
                 label={pickupFee != null ? 'Estimation · enlèvement inclus' : 'Estimation'}
                 detail={pickupFee != null ? `dont enlèvement ${fmt(pickupFee)}` : null}
                 amount={grandTotalLabel}
+                before={grandBeforeLabel}
                 status={devisStatus}
               />
               <button
@@ -1751,9 +1769,6 @@ export default function ExtrapaysFormPage() {
                 <div key={o.code} className="flex items-start justify-between gap-3">
                   <span className="min-w-0 text-surface-600">
                     {o.libelle || typeLabel(o.expedition?.type_expedition)}
-                    {Number(o.expedition?.montant_remise_promotion) > 0 && (
-                      <span className="block text-caption text-emerald-700">Promotion : -{fmt(o.expedition.montant_remise_promotion)}</span>
-                    )}
                   </span>
                   <span className="shrink-0 font-semibold text-surface-900">{fmt(o.montant_total)}</span>
                 </div>
@@ -1781,8 +1796,12 @@ export default function ExtrapaysFormPage() {
           <div className="rounded-2xl bg-primary-50 p-4">
             <div className="flex items-baseline justify-between gap-3">
               <span className="text-sm text-primary-700">Montant estimé</span>
-              <span className="font-heading text-2xl font-bold text-primary-800">{totalLabel}</span>
+              <span className="text-right">
+                {beforeLabel && <span className="block text-caption text-surface-400 line-through">{beforeLabel}</span>}
+                <span className="font-heading text-2xl font-bold text-primary-800">{totalLabel}</span>
+              </span>
             </div>
+            {promo && <div className="mt-1 text-right"><PromoTag promo={promo} format={fmt} /></div>}
             {emballage > 0 && (
               <p className="mt-1 text-right text-caption text-primary-700">dont emballage {fmt(emballage)}</p>
             )}

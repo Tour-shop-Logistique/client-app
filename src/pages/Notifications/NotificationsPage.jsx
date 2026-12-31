@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { useDispatch, useSelector } from 'react-redux';
 import { Link, useNavigate } from 'react-router-dom';
 import {
-  Bell, BellRing, Package, PackageCheck, Truck, CircleCheckBig, CircleX, CheckCheck, Trash2, Wallet, Receipt,
+  Bell, BellRing, KeyRound, Package, PackageCheck, Truck, CircleCheckBig, CircleX, CheckCheck, Trash2, Wallet, Receipt,
   ShoppingBag, TriangleAlert, Gift, CalendarClock, Lock, RefreshCw, Building2, X, Megaphone,
 } from 'lucide-react';
 import TopBar from '../../components/common/TopBar';
@@ -17,6 +17,8 @@ import {
 import { openAuthSheet } from '../../store/slices/uiSlice';
 import { formatDateTime, formatRelativeShort } from '../../utils/format';
 import { ROUTES } from '../../routes';
+import PickupCode from '../../components/expedition/PickupCode';
+import { extractPickupCode, PICKUP_CODE_KIND } from '../../utils/pickupCode';
 
 // Notifications du client : historique serveur (GET /client/notifications, quand
 // le backend le fournit) + evenements recus app ouverte (WebSocket / push),
@@ -36,6 +38,7 @@ const KIND = {
   subscription: { icon: CalendarClock, className: 'bg-amber-100 text-amber-700' },
   subscription_blocked: { icon: Lock, className: 'bg-red-100 text-red-600' },
   announcement: { icon: Megaphone, className: 'bg-shop-100 text-shop-700' },
+  [PICKUP_CODE_KIND]: { icon: KeyRound, className: 'bg-primary-100 text-primary-600' },
   info: { icon: Bell, className: 'bg-surface-100 text-surface-500' },
 };
 
@@ -114,6 +117,7 @@ export default function NotificationsPage() {
   const push = usePushSubscription();
   const [filter, setFilter] = useState('all');
   const [announcement, setAnnouncement] = useState(null);
+  const [pickup, setPickup] = useState(null);
   const hasUnread = items.some((n) => !n.lue);
 
   useEffect(() => {
@@ -154,6 +158,7 @@ export default function NotificationsPage() {
     }
     // Annonce : message complet (jusqu'a 2000 caracteres) dans une feuille.
     if (n.kind === 'announcement') setAnnouncement(n);
+    else if (n.kind === PICKUP_CODE_KIND && extractPickupCode(n.message)) setPickup(n);
     else if (n.link) navigate(n.link);
   };
 
@@ -286,6 +291,16 @@ export default function NotificationsPage() {
           </>
         )}
       </div>
+      <BottomSheet open={Boolean(pickup)} onClose={() => setPickup(null)} title={pickup?.titre || 'Code de retrait'}>
+        {pickup && (
+          <div className="space-y-3">
+            <PickupCode key={pickup.id} code={extractPickupCode(pickup.message)} date={pickup.date} />
+            {pickup.link && (
+              <button type="button" className="btn-secondary w-full" onClick={() => navigate(pickup.link)}>Voir le colis</button>
+            )}
+          </div>
+        )}
+      </BottomSheet>
       <BottomSheet open={Boolean(announcement)} onClose={() => setAnnouncement(null)} title={announcement?.titre || 'Annonce'}>
         {announcement && (
           <div className="space-y-3">

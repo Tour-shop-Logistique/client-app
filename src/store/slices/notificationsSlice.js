@@ -3,6 +3,7 @@ import notificationService from '../../services/notificationService';
 import { logout, sessionExpired } from './authSlice';
 import { fetchExpeditions, fetchExpeditionStats } from './expeditionSlice';
 import { loadJson, saveJson } from '../persist';
+import { PICKUP_CODE_KIND } from '../../utils/pickupCode';
 import {
   ROUTES, expeditionDetailPath, orderPath, salePath,
 } from '../../routes';
@@ -32,9 +33,28 @@ const TYPE_KIND = {
   frais_annexes_updated: 'parcel_fees',
   colis_receptionne_depart: 'parcel_received',
   colis_livre: 'parcel_delivered',
+  // Comptes rattachés par téléphone (client-app-expeditions-rattachees.md §4).
+  otp_pickup: PICKUP_CODE_KIND,
+  code_livraison_domicile: 'parcel_step',
+  agence_destination_assignee: 'parcel_step',
+  departed: 'parcel_step',
+  tracking_available: 'parcel_step',
+  ready_for_pickup: 'parcel_received',
+  blocked: 'parcel_refused',
+  unblocked: 'parcel_step',
+  livraison_demarree: 'parcel_step',
+  collected: 'parcel_delivered',
+  livreur_assigne_enlevement: 'parcel_step',
+  enlevement_demarre: 'parcel_step',
+  colis_recupere: 'parcel_step',
+  colis_depose_agence_livreur: 'parcel_step',
+  facture_disponible: 'parcel_price',
 };
 
 const KIND_RULES = [
+  [/otp_pickup|code de retrait/, PICKUP_CODE_KIND],
+  // Avant la règle « bloqué » des abonnements.
+  [/colis (d[ée])?bloqu/, 'parcel_step'],
   [/colis_receptionne|receptionn|re[cç]u.*agence/, 'parcel_received'],
   [/controlled|contr[ôo]l[ée]|montant r[ée]vis/, 'parcel_price'],
   [/livr[ée]e?(?![a-z])|colis_livre|delivered/, 'parcel_delivered'],
@@ -67,7 +87,8 @@ const linkOf = (cible, kind) => {
 };
 
 export const mapServerNotification = (n) => {
-  const data = n?.data || {};
+  // Champs sous `data` (notification Laravel) ou à plat.
+  const data = n?.data || n || {};
   const signature = `${data.type || ''} ${n?.type || ''} ${data.titre || data.title || ''}`.replace(/[\\]/g, ' ');
   let kind = TYPE_KIND[data.type] || kindFromText(signature);
   // Repli sur le type de cible quand le texte ne suffit pas.
@@ -83,7 +104,7 @@ export const mapServerNotification = (n) => {
     kind,
     titre: data.titre || data.title || 'Notification',
     message: data.message || data.body || data.motif || '',
-    link: data.url || linkOf(data.cible, kind),
+    link: data.type === 'facture_disponible' ? ROUTES.PROFILE_INVOICES : data.url || linkOf(data.cible, kind),
     targetId: data.cible?.id ?? null,
     date: n.created_at,
     lue: Boolean(n.read_at),
@@ -100,7 +121,7 @@ const isMissingRoute = (err) => [404, 405, 501].includes(err.response?.status);
 // Nouvelle notification serveur non lue sur une expedition (acceptee, refusee,
 // montant revise, frais annexes, recue a l'agence, livree) : on recharge les
 // envois et les compteurs pour que listes et details soient a jour.
-const EXPEDITION_KINDS = new Set(['parcel_accepted', 'parcel_refused', 'parcel_price', 'parcel_fees', 'parcel_received', 'parcel_delivered']);
+const EXPEDITION_KINDS = new Set(['parcel_accepted', 'parcel_refused', 'parcel_price', 'parcel_fees', 'parcel_received', 'parcel_delivered', 'parcel_step', PICKUP_CODE_KIND]);
 
 export const fetchServerNotifications = createAsyncThunk(
   'notifications/fetchServer',
@@ -271,6 +292,8 @@ export const selectActivityFeed = createSelector(
   (items, serverItems) => {
     const local = items.filter((a) => !a.targetId || !serverItems.some((s) => (
       String(s.targetId) === String(a.targetId)
+      // Un nouveau code de retrait ne doit pas être masqué par le précédent.
+      && (a.kind !== PICKUP_CODE_KIND || s.message === a.message)
       && Math.abs(Date.parse(s.date) - Date.parse(a.date)) < DEDUPE_MS
     )));
     return [...serverItems, ...local].sort((a, b) => Date.parse(b.date) - Date.parse(a.date));

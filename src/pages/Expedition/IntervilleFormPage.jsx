@@ -39,6 +39,8 @@ import { setCountry } from '../../store/slices/countrySlice';
 import expeditionService from '../../services/expeditionService';
 import { getFlagEmoji } from '../../utils/countries';
 import { formatPrice, formatExpeditionPrice, currencyLabel } from '../../utils/format';
+import { getPromo } from '../../utils/promo';
+import PromoTag from '../../components/expedition/PromoTag';
 import { departureCurrency } from '../../utils/currency';
 import { ROUTES, expeditionDetailPath } from '../../routes';
 import InvoiceDownloadButton from '../../components/invoice/InvoiceDownloadButton';
@@ -87,7 +89,9 @@ function SuccessScreen({ expedition, pickupMode, pickupEstimate, onNew }) {
       <div className="page-container space-y-4 py-4">
         <SuccessHero title="Demande enregistrée !" subtitle="En attente d'acceptation par l'agence de départ.">
           <CopyReference reference={expedition.reference} />
-          <p className="mt-3 font-heading text-lg font-bold text-surface-900">{formatExpeditionPrice(expedition.montant_expedition, expedition)}</p>
+          {getPromo(expedition) && <p className="mt-3 text-caption text-surface-400 line-through">{fmt(getPromo(expedition).avant)}</p>}
+          <p className={`${getPromo(expedition) ? '' : 'mt-3 '}font-heading text-lg font-bold text-surface-900`}>{fmt(expedition.montant_expedition)}</p>
+          <PromoTag promo={getPromo(expedition)} format={fmt} />
           {pickupMode && (
             <p className="mt-2 rounded-xl bg-white px-3 py-2 text-xs font-medium text-primary-700">
               {PICKUP_MODE_MESSAGE[pickupMode]}
@@ -438,6 +442,10 @@ export default function IntervilleFormPage() {
   const pickupFee = pickup.domicile && pickup.estimate?.total != null ? Number(pickup.estimate.total) : null;
   const grandTotalLabel = total != null && pickupFee != null ? fmt(Number(total) + pickupFee) : totalLabel;
 
+  const promo = getPromo(sim?.tarif);
+  const beforeLabel = promo ? fmt(promo.avant) : null;
+  const grandBeforeLabel = promo ? fmt(promo.avant + (pickupFee ?? 0)) : null;
+
   const handleSubmit = async () => {
     // The devis is open to guests; login is only required to register.
     if (!isAuthenticated) {
@@ -746,6 +754,7 @@ export default function IntervilleFormPage() {
               <DockTotal
                 label={`Tarif · ${colisList.length} colis`}
                 amount={totalLabel}
+                before={beforeLabel}
                 status={simStatus}
               />
               <button
@@ -809,7 +818,7 @@ export default function IntervilleFormPage() {
             </div>
 
             <ActionDock>
-              <DockTotal label="Total" amount={totalLabel} status={simStatus} />
+              <DockTotal label="Total" amount={totalLabel} before={beforeLabel} status={simStatus} />
               <button type="button" className="btn-primary h-12 flex-1" onClick={handleContinue}>
                 Continuer
               </button>
@@ -843,6 +852,7 @@ export default function IntervilleFormPage() {
                 label={pickupFee != null ? 'Total · enlèvement inclus' : 'Total'}
                 detail={pickupFee != null ? `dont enlèvement ${fmt(pickupFee)}` : null}
                 amount={grandTotalLabel}
+                before={grandBeforeLabel}
                 status={simStatus}
               />
               <button
@@ -882,8 +892,12 @@ export default function IntervilleFormPage() {
           <div className="rounded-2xl bg-primary-50 p-4">
             <div className="flex items-baseline justify-between gap-3">
               <span className="text-sm text-primary-700">{pickup.domicile ? 'Montant de l’envoi' : 'Montant total'}</span>
-              <span className="font-heading text-2xl font-bold text-primary-800">{totalLabel}</span>
+              <span className="text-right">
+                {beforeLabel && <span className="block text-caption text-surface-400 line-through">{beforeLabel}</span>}
+                <span className="font-heading text-2xl font-bold text-primary-800">{totalLabel}</span>
+              </span>
             </div>
+            {promo && <div className="mt-1 text-right"><PromoTag promo={promo} format={fmt} /></div>}
             {pickup.domicile && pickup.estimate?.total != null && total != null && (
               <p className="mt-1 text-right text-caption text-primary-700">
                 + enlèvement {fmt(pickup.estimate.total)} · total à prévoir {fmt(Number(total) + Number(pickup.estimate.total))}

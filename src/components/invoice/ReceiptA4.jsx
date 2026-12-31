@@ -4,6 +4,7 @@ import { fr } from 'date-fns/locale';
 import CompanyLogo from '../../assets/logo_transparent.png';
 import { getCountryName } from '../../utils/countries';
 import { expeditionCurrency, getCurrencyLabel } from '../../utils/format';
+import { getPromo } from '../../utils/promo';
 
 // Facture A4 de l'application agence, reprise du modèle décrit dans
 // user-parcour/new-config/client-app-facture-integration.md. Toute évolution
@@ -99,8 +100,10 @@ const ReceiptA4 = React.forwardRef(({ expedition, agency, tauxEur = null }, ref)
     const colis = expedition.colis || [];
 
     const montantExpedition = parseFloat(expedition.montant_expedition) || 0;
+    const promo = getPromo(expedition);
     const frais = [
-        ['Montant d\'expédition', montantExpedition, true],
+        ['Montant d\'expédition', promo ? promo.avant : montantExpedition, true],
+        ['Promotion', promo ? -promo.remise : 0, Boolean(promo)],
         ['Frais annexes', parseFloat(expedition.frais_annexes) || 0],
         ['Frais d\'emballage', parseFloat(expedition.frais_emballage) || 0],
         ['Enlèvement à domicile', parseFloat(expedition.frais_enlevement_domicile) || 0],

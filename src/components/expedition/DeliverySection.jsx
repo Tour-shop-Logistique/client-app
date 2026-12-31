@@ -11,6 +11,7 @@ import { arrivalAgence } from '../../utils/expedition';
 import expeditionService from '../../services/expeditionService';
 import { formatDateTime, formatPrice, expeditionCurrency } from '../../utils/format';
 import { storageUrl, handleMediaError } from '../../utils/marketplace';
+import { canRequestHomeDelivery, saveRecipientMission } from '../../utils/received';
 
 // Dernier kilomètre d'une expédition (cahier 4.2 / 4.3, workflow 8.3) :
 //  - missions d'enlèvement / de livraison à domicile (GET /{id}/missions) ;
@@ -296,7 +297,9 @@ function Proof({ preuve: raw }) {
   );
 }
 
-export default function DeliverySection({ expedition, refreshKey = 0, onChanged }) {
+// `role` : 'creator' (toutes les actions), 'recipient' (livraison à domicile seule,
+// par la route destinataire) ou 'sender' rattaché (consultation).
+export default function DeliverySection({ expedition, refreshKey = 0, onChanged, role = 'creator' }) {
   const [missions, setMissions] = useState(null);
   const [error, setError] = useState(false);
 
@@ -319,11 +322,17 @@ export default function DeliverySection({ expedition, refreshKey = 0, onChanged 
 
   const visible = (missions ?? []).filter((m) => statutOf(m));
   const expStatut = expedition.statut_expedition;
-  const canRequestPickup = missions !== null && PICKUP_REQUESTABLE.includes(expStatut) && !hasMission(missions, 'enlevement');
-  const canRequestDelivery = missions !== null
-    && expedition.type_expedition !== 'simple'
-    && Boolean(expStatut) && !DELIVERY_CLOSED.includes(expStatut)
-    && !hasMission(missions, 'livraison');
+  const creator = role === 'creator';
+  const recipient = role === 'recipient';
+  const canRequestPickup = creator && missions !== null && PICKUP_REQUESTABLE.includes(expStatut) && !hasMission(missions, 'enlevement');
+  const deliveryOpen = recipient
+    ? canRequestHomeDelivery(expedition)
+    : creator && expedition.type_expedition !== 'simple' && Boolean(expStatut) && !DELIVERY_CLOSED.includes(expStatut);
+  const canRequestDelivery = missions !== null && deliveryOpen && !hasMission(missions, 'livraison');
+  const onDelivery = (res) => {
+    if (recipient) saveRecipientMission(expedition.id, res?.mission ?? res?.data);
+    reload();
+  };
   if (!error && visible.length === 0 && !canRequestPickup && !canRequestDelivery) return null;
 
   return (
@@ -393,7 +402,7 @@ export default function DeliverySection({ expedition, refreshKey = 0, onChanged 
 
               {m.preuve && <Proof preuve={m.preuve} />}
 
-              {m.statut === 'en_attente' && <CancelMission mission={m} onDone={reload} />}
+              {creator && m.statut === 'en_attente' && <CancelMission mission={m} onDone={reload} />}
             </div>
           );
         })}
@@ -402,7 +411,7 @@ export default function DeliverySection({ expedition, refreshKey = 0, onChanged 
       {(canRequestPickup || canRequestDelivery) && (
         <div className={`space-y-2 ${visible.length ? 'mt-3 border-t border-surface-100 pt-3' : 'mt-2'}`}>
           {canRequestPickup && <MissionRequest expedition={expedition} kind="enlevement" onDone={reload} />}
-          {canRequestDelivery && <MissionRequest expedition={expedition} kind="livraison" onDone={reload} />}
+          {canRequestDelivery && <MissionRequest expedition={expedition} kind="livraison" viewer={recipient ? 'destinataire' : 'client'} onDone={onDelivery} />}
         </div>
       )}
     </section>

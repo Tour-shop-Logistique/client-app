@@ -34,9 +34,16 @@ import expeditionService from '../../services/expeditionService';
 import { useRealtimeExpedition } from '../../hooks/useRealtimeUpdates';
 import { cancelExpedition, resetCancelState } from '../../store/slices/expeditionSlice';
 import { formatDate, formatDateTime, formatExpeditionPrice } from '../../utils/format';
+import { getPromo } from '../../utils/promo';
 import { EN_COURS_STATUSES, getStatutMeta, getTypeLabel, isBeforeDeparture, isImmediateCancel } from '../../utils/expeditionStatus';
 import { BoxArt, LiveDot } from '../../components/illustrations';
 import { ROUTES } from '../../routes';
+import PickupCode from '../../components/expedition/PickupCode';
+import { fetchServerNotifications, selectActivityFeed } from '../../store/slices/notificationsSlice';
+import { isCreator, isRecipient } from '../../utils/shipmentRole';
+import { recipientMission } from '../../utils/received';
+import { extractPickupCode, PICKUP_CODE_KIND } from '../../utils/pickupCode';
+import { expeditionDetailPath } from '../../routes';
 
 const val = (v) => (v === null || v === undefined || v === '' ? null : v);
 
@@ -145,6 +152,8 @@ export default function ExpeditionDetailPage() {
   const { cancelStatus, cancelError } = useSelector((state) => state.expeditions);
   const isAuthenticated = useSelector((state) => state.auth.isAuthenticated);
 
+  const user = useSelector((state) => state.auth.user);
+  const feed = useSelector(selectActivityFeed);
   const [exp, setExp] = useState(null);
   const [loading, setLoading] = useState(true);
   const [notFound, setNotFound] = useState(false);
@@ -188,6 +197,11 @@ export default function ExpeditionDetailPage() {
       alive = false;
     };
   }, [id, isAuthenticated]);
+
+  // Le code de retrait arrive par notification : relu à l'ouverture de la fiche.
+  useEffect(() => {
+    if (isAuthenticated) dispatch(fetchServerNotifications());
+  }, [dispatch, isAuthenticated, liveTick]);
 
   const openSheet = () => {
     dispatch(resetCancelState());
@@ -275,9 +289,18 @@ export default function ExpeditionDetailPage() {
   const beforeDeparture = isBeforeDeparture(rawStatut);
   const cancelPending = exp.demande_annulation_statut === 'en_attente' && rawStatut !== 'cancelled';
   const cancelRejected = exp.demande_annulation_statut === 'rejetee' && rawStatut !== 'cancelled';
-  const cancelable = beforeDeparture && !cancelPending;
+  const creator = isCreator(exp, user);
+  const recipient = isRecipient(exp);
+  const role = creator ? 'creator' : recipient ? 'recipient' : 'sender';
+  const cancelable = creator && beforeDeparture && !cancelPending;
+  // Fil trié du plus récent au plus ancien ; inutile une fois le colis retiré.
+  const otp = recipient && rawStatut !== 'termined'
+    ? feed.find((n) => n.kind === PICKUP_CODE_KIND && (String(n.targetId) === String(id) || n.link === expeditionDetailPath(id)))
+    : null;
+  const otpCode = otp ? extractPickupCode(otp.message) : null;
+  const driverMission = recipient ? recipientMission(exp) : null;
   const immediate = isImmediateCancel(rawStatut);
-  const editButton = (who) => beforeDeparture && (
+  const editButton = (who) => creator && beforeDeparture && (
     <button
       type="button"
       className="inline-flex min-h-9 items-center gap-1.5 rounded-full bg-primary-50 px-3 text-xs font-semibold text-primary-700"
@@ -313,7 +336,10 @@ export default function ExpeditionDetailPage() {
                 {statut.label}
               </span>
             </div>
-            <p className="mt-3 font-heading text-2xl font-extrabold">{formatExpeditionPrice(exp.montant_expedition, exp)}</p>
+            <p className="mt-3 font-heading text-2xl font-extrabold">
+              {formatExpeditionPrice(exp.montant_expedition, exp)}
+              {getPromo(exp) && <span className="ml-2 text-sm font-medium text-white/60 line-through">{formatExpeditionPrice(getPromo(exp).avant, exp)}</span>}
+            </p>
             <p className="text-xs text-white/70">
               {getTypeLabel(exp.type_expedition)} · créée le {formatDate(exp.created_at)}
             </p>
@@ -335,6 +361,14 @@ export default function ExpeditionDetailPage() {
             </div>
           </div>
         </div>
+
+        {otpCode && <PickupCode key={otp.id} code={otpCode} date={otp.date} />}
+
+        {exp.mon_role && (
+          <p className={`rounded-xl px-3 py-2.5 text-center text-xs font-semibold ${recipient ? 'bg-orange-50 text-amber-800' : 'bg-primary-50 text-primary-700'}`}>
+            {recipient ? 'Ce colis vous est destiné' : creator ? 'Vous envoyez ce colis' : 'Vous êtes l’expéditeur de ce colis'}
+          </p>
+        )}
 
         {!closedWithoutDelivery && (
           <InvoiceDownloadButton expedition={exp} className="btn-secondary w-full" />
@@ -421,9 +455,18 @@ export default function ExpeditionDetailPage() {
           </Section>
         )}
 
-        {!closedWithoutDelivery && <DeliverySection expedition={exp} refreshKey={liveTick} onChanged={refreshExpedition} />}
+        {!closedWithoutDelivery && <DeliverySection expedition={exp} role={role} refreshKey={liveTick} onChanged={refreshExpedition} />}
 
-        {!closedWithoutDelivery && <PaymentSection expedition={exp} refreshKey={liveTick} />}
+        {/* Destinataire : uniquement le paiement du livreur qu'il a demandé. */}
+        {!closedWithoutDelivery && (!recipient || exp.livraison_payee_par_destinataire || driverMission) && (
+          <PaymentSection
+            expedition={exp}
+            refreshKey={liveTick}
+            viewer={recipient ? 'destinataire' : 'client'}
+            attached={!creator}
+            driverMission={driverMission}
+          />
+        )}
 
         <Section icon={<Building2 size={17} />} title="Agence de départ" tint="bg-teal-100 text-teal-600">
           <p className="text-sm font-semibold text-surface-900">
@@ -470,13 +513,14 @@ export default function ExpeditionDetailPage() {
           )}
         </Section>
 
-        {rawStatut === 'termined' && <RatingSection expeditionId={exp.id} />}
+        {rawStatut === 'termined' && <RatingSection expeditionId={exp.id} canRate={creator} />}
 
         <Section icon={<Package size={17} />} title="Récapitulatif" tint="bg-shop-100 text-shop-700">
           <div className="divide-y divide-surface-100">
             <Row label="Type" value={getTypeLabel(exp.type_expedition)} />
             <Row label="Statut" value={statut.label} />
             <Row label="Montant" value={formatExpeditionPrice(exp.montant_expedition, exp)} />
+            <Row label="Remise promo" value={getPromo(exp) ? `−${formatExpeditionPrice(getPromo(exp).remise, exp)}` : null} />
             <Row
               label="Paiement"
               value={exp.statut_paiement === 'paye' ? 'Payé' : val(exp.statut_paiement) ? (Number(exp.montant_paye) > 0 ? 'Partiellement payé' : 'Non payé') : null}
@@ -496,7 +540,7 @@ export default function ExpeditionDetailPage() {
           </button>
         )}
 
-        {!beforeDeparture && !alreadyClosed && (
+        {creator && !beforeDeparture && !alreadyClosed && (
           <p className="rounded-xl bg-surface-100 px-3 py-2.5 text-center text-xs text-surface-500">
             Cette demande est en cours de traitement et ne peut plus être annulée.
           </p>
