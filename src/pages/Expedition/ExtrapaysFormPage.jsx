@@ -196,10 +196,8 @@ function OfferCard({ offre, checked, onToggle, currency, categoryNames, articles
   // Promotion de tarif (api-promotions-tarifs.md) : `montant_expedition` est déjà réduit.
   const promoRemise = Number(exp.montant_remise_promotion) || 0;
   const promoNom = typeof exp.promotion === 'string' ? exp.promotion : exp.promotion?.nom || exp.promotion?.libelle || '';
-  // Produits du panier couverts par l'offre : CA = produits CA, DHD = hors CA, combiné = tous.
-  const produits = offre.code === 'CA' ? articles.filter((a) => a.is_ca)
-    : offre.code === 'CA_COMBINE' ? articles
-      : articles.filter((a) => !a.is_ca);
+  // Produits du panier couverts par l'offre : le partage DHD / CA est fait par le serveur, produit par produit.
+  const produits = articles.filter((a) => offre.types_par_produit?.[a.produit_id]);
   const produitNoms = [...new Set(produits.map((a) => a.designation).filter(Boolean))];
   const contenu = offre.code === 'CA' && produitNoms.length
     ? produitNoms
@@ -305,7 +303,7 @@ function toggleOffre(selected, code, offres) {
 
 // Résultat de `store` : une expédition en LD ; en agence, `resultats[]` par
 // catégorie (succès partiel possible, chaque échec porte son `message`).
-function SubmitResultScreen({ result, pickupMode, pickupEstimate, currency, categoryNames = {}, onNewExpedition, onBack, onRetryFailed }) {
+function SubmitResultScreen({ result, pickupMode, pickupEstimate, currency, categoryNames = {}, produitNames = {}, onNewExpedition, onBack, onRetryFailed }) {
   const navigate = useNavigate();
   const fmt = (v) => formatPrice(v, currency);
   const isGroupage = Array.isArray(result.resultats) || Array.isArray(result.expeditions);
@@ -317,7 +315,7 @@ function SubmitResultScreen({ result, pickupMode, pickupEstimate, currency, cate
       ? (result.resultats ?? []).filter((r) => r.success)
       : result.expedition ? [{ expedition: result.expedition }] : [];
   const failures = isGroupage ? (result.resultats ?? []).filter((r) => !r.success) : [];
-  const nonEnvoyees = (result.category_ids_non_envoyees ?? []).map((id) => categoryNames[id]).filter(Boolean);
+  const nonEnvoyes = (result.produit_ids_non_envoyes ?? []).map((id) => produitNames[id]).filter(Boolean);
   const partial = successes.length > 0 && failures.length > 0;
 
   return (
@@ -376,9 +374,9 @@ function SubmitResultScreen({ result, pickupMode, pickupEstimate, currency, cate
                 <span className="shrink-0 font-heading text-sm font-bold text-primary-700">{fmt(exp.montant_expedition)}</span>
               </button>
             ))}
-            {nonEnvoyees.length > 0 && (
+            {nonEnvoyes.length > 0 && (
               <p className="rounded-xl bg-amber-50 p-3 text-caption text-amber-800">
-                Non envoyé (hors des offres choisies) : {nonEnvoyees.join(', ')}.
+                Non envoyé (hors des offres choisies) : {nonEnvoyes.join(', ')}.
               </p>
             )}
             {failures.map((f, i) => (
@@ -817,8 +815,7 @@ export default function ExtrapaysFormPage() {
 
   const addArticle = (product) => {
     setArticles((list) => [...list, {
-      produit_id: product.id, designation: product.designation, reference: product.reference, category: product.category?.nom || '',
-      is_ca: product.category?.is_default === true || product.category?.is_default === 1, poids: '',
+      produit_id: product.id, designation: product.designation, reference: product.reference, category: product.category?.nom || '', poids: '',
     }]);
   };
   const updateArticlePoids = (index, poids) => {
@@ -876,16 +873,19 @@ export default function ExtrapaysFormPage() {
   const groupageAllChoicesMade =
     isLD || !Array.isArray(devis) || devis.every((g) => g.types_eligibles.length === 0 || Boolean(typesChoisis[g.category_id]));
   const devisReady = devisStatus === 'idle' && (isLD ? Boolean(devis) : Array.isArray(devis));
-  // Offres DHD / CA : `types_choisis` = fusion des offres cochées.
+  // Offres DHD / CA : `types_par_produit` = fusion des offres cochées.
   const withOffres = !isLD && Array.isArray(offres);
   const offresCochees = withOffres ? offres.filter((o) => offresChoisies.includes(o.code)) : [];
-  const typesFromOffres = offresCochees.reduce((acc, o) => ({ ...acc, ...(o.types_choisis || {}) }), {});
-  const typesToSend = withOffres ? typesFromOffres : typesChoisis;
+  const typesParProduit = offresCochees.reduce((acc, o) => ({ ...acc, ...(o.types_par_produit || {}) }), {});
   const categoryNames = Object.fromEntries(groupes.map((g) => [g.category_id, g.category_nom]));
-  const poidsHorsCa = articles.filter((a) => !a.is_ca).reduce((sum, a) => sum + (Number(a.poids) || 0), 0);
-  // Catégories du panier qu'aucune offre cochée n'envoie : à signaler avant validation.
-  const categoriesNonEnvoyees = withOffres && offresCochees.length
-    ? groupes.filter((g) => !typesFromOffres[g.category_id]).map((g) => g.category_nom)
+  const produitNames = Object.fromEntries(articles.map((x) => [x.produit_id, x.designation]));
+  const poidsMaritime = articles.reduce((sum, x) => {
+    const p = products.find((item) => item.id === x.produit_id);
+    return Number(p?.eligible_dhd_maritime) ? sum + (Number(x.poids) || 0) : sum;
+  }, 0);
+  // Produits du panier qu'aucune offre cochée n'envoie : à signaler avant validation.
+  const produitsNonEnvoyes = withOffres && offresCochees.length
+    ? articles.filter((x) => !typesParProduit[x.produit_id]).map((x) => x.designation)
     : [];
   const canContinueContenu = withOffres
     ? contenuOk && devisReady && offresCochees.length > 0
@@ -1025,7 +1025,7 @@ export default function ExtrapaysFormPage() {
             // mode (voir DEMANDES_BACKEND_CLIENT.md Q1) : à confirmer en prod.
             photo: groupagePhoto,
           }],
-          types_choisis: typesToSend,
+          ...(withOffres ? { types_par_produit: typesParProduit } : { types_choisis: typesChoisis }),
         };
       }
       // L'enlèvement intégré au `store` n'existe qu'en LD / Interville : en agence,
@@ -1093,7 +1093,14 @@ export default function ExtrapaysFormPage() {
         .filter((g) => failedIds.has(g.category_id))
         .flatMap((g) => (g.articles ?? []).map((a) => a.produit_id))
     );
-    if (failedProduits.size > 0) setArticles((list) => list.filter((a) => failedProduits.has(a.produit_id)));
+    const envoyes = new Set(
+      (submitResult?.expeditions ?? []).flatMap((e) => (e.colis ?? []).flatMap((c) => (c.articles ?? []).map((a) => a.produit_id)))
+    );
+    if (withOffres && envoyes.size > 0) {
+      setArticles((list) => list.filter((a) => typesParProduit[a.produit_id] && !envoyes.has(a.produit_id)));
+    } else if (failedProduits.size > 0) {
+      setArticles((list) => list.filter((a) => failedProduits.has(a.produit_id)));
+    }
     setTypesChoisis((prev) => Object.fromEntries(Object.entries(prev).filter(([id]) => failedIds.has(id))));
     setOffresChoisies([]); // le devis est recalculé : nouvelles offres à choisir
     setSubmitResult(null);
@@ -1120,6 +1127,7 @@ export default function ExtrapaysFormPage() {
         pickupEstimate={pickup.domicile ? pickup.estimate : null}
         currency={currency}
         categoryNames={categoryNames}
+        produitNames={produitNames}
         onNewExpedition={resetForm}
         onBack={() => setSubmitResult(null)}
         onRetryFailed={retryFailed}
@@ -1479,7 +1487,6 @@ export default function ExtrapaysFormPage() {
                         <div className="min-w-0 flex-1">
                           <p className="truncate text-sm font-semibold text-surface-900">{a.designation}</p>
                           <p className="flex min-w-0 items-center gap-1.5 text-caption text-surface-500">
-                            {a.is_ca && <span className="shrink-0 rounded-full bg-shop-100 px-2 py-0.5 font-semibold text-shop-700">CA</span>}
                             <span className="truncate">{a.category || a.reference}</span>
                           </p>
                         </div>
@@ -1559,15 +1566,15 @@ export default function ExtrapaysFormPage() {
                           />
                         ))}
                       </div>
-                      {destination?.groupage_dhd_maritime && !offres.some((o) => o.code === 'DHD_MARITIME') && poidsHorsCa > 0 && poidsHorsCa < 50 && (
+                      {destination?.groupage_dhd_maritime && !offres.some((o) => o.code === 'DHD_MARITIME') && poidsMaritime > 0 && poidsMaritime < 50 && (
                         <p className="text-caption text-surface-500">
-                          Le DHD Maritime est proposé à partir de 50 kg de produits hors Colis Accompagnés (actuellement {fmtKg(poidsHorsCa)}).
+                          Le DHD Maritime est proposé à partir de 50 kg de produits éligibles au maritime (actuellement {fmtKg(poidsMaritime)}).
                         </p>
                       )}
-                      {categoriesNonEnvoyees.length > 0 && (
+                      {produitsNonEnvoyes.length > 0 && (
                         <p className="flex items-start gap-1.5 rounded-xl bg-amber-50 p-3 text-caption text-amber-800">
                           <AlertTriangle size={14} className="mt-0.5 shrink-0" />
-                          <span>Avec cette sélection, ne seront pas envoyés : <strong>{categoriesNonEnvoyees.join(', ')}</strong>.</span>
+                          <span>Avec cette sélection, ne seront pas envoyés : <strong>{produitsNonEnvoyes.join(', ')}</strong>.</span>
                         </p>
                       )}
                     </>
@@ -1751,8 +1758,8 @@ export default function ExtrapaysFormPage() {
                   <span className="shrink-0 font-semibold text-surface-900">{fmt(o.montant_total)}</span>
                 </div>
               ))}
-              {categoriesNonEnvoyees.length > 0 && (
-                <p className="pt-1 text-caption text-amber-700">Non envoyé : {categoriesNonEnvoyees.join(', ')}.</p>
+              {produitsNonEnvoyes.length > 0 && (
+                <p className="pt-1 text-caption text-amber-700">Non envoyé : {produitsNonEnvoyes.join(', ')}.</p>
               )}
             </div>
           )}
